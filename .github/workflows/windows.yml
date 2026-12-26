@@ -1,0 +1,114 @@
+name: Windows
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  check-and-package:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_BUILD_JOBS: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Use stable Rust and MSVC
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --target x86_64-pc-windows-msvc
+          rustup default stable
+      - name: Check version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+          if ("v$($metadata.packages[0].version)" -cne $env:GITHUB_REF_NAME) {
+            throw 'Tag must match the version in Cargo.toml'
+          }
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked --release --target x86_64-pc-windows-msvc --all-targets
+      - name: Install NSIS
+        run: choco install nsis.install --version=3.11.0 --yes --no-progress
+      - name: Build and package
+        shell: pwsh
+        run: ./scripts/package.ps1 -Installer
+      - name: Upload portable ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/kuickey-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+      - name: Test install, reinstall and uninstall
+        shell: pwsh
+        run: |
+          function Invoke-Setup($path) {
+            $process = Start-Process -FilePath $path -ArgumentList '/S' -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "$path exited with $($process.ExitCode)" }
+          }
+          $setup = 'dist\kuickey-windows-x64-setup.exe'
+          $dir = "$env:LOCALAPPDATA\Programs\Kuickey"
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kuickey.lnk'
+          $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kuickey'
+          $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $data = "$env:LOCALAPPDATA\Kuickey"
+          New-Item -ItemType Directory -Path $data | Out-Null
+          Set-Content "$data\config.toml" 'start_at_login = true'
+          Invoke-Setup $setup
+          if (!(Test-Path $run)) { New-Item $run | Out-Null }
+          $command = '"{0}\kuickey.exe" --background' -f $dir
+          Set-ItemProperty $run -Name Kuickey -Value $command
+          Invoke-Setup $setup
+          foreach ($item in @("$dir\kuickey.exe", $shortcut, $uninstall)) {
+            if (!(Test-Path $item)) { throw "Missing after installation: $item" }
+          }
+          if ((Get-ItemPropertyValue $run Kuickey) -ne $command) { throw 'Login entry changed' }
+          Invoke-Setup "$dir\Uninstall.exe"
+          foreach ($item in @($dir, $shortcut, $uninstall)) {
+            if (Test-Path $item) { throw "Left over after uninstall: $item" }
+          }
+          if ((Get-Item $run).GetValue('Kuickey')) { throw 'Login entry remains' }
+          if ((Get-Content "$data\config.toml") -ne 'start_at_login = true') { throw 'Settings changed' }
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/kuickey-windows-x64-setup.exe
+          archive: false
+          if-no-files-found: error
+  prerelease:
+    needs: check-and-package
+    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha.')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kuickey-windows-x64*
+          merge-multiple: true
+          skip-decompress: true
+      - name: Publish the tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          setup=kuickey-windows-x64-setup.exe
+          zip=kuickey-windows-x64.zip
+          unzip -tq "$zip"
+          sha256sum "$setup" "$zip" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --latest=false --title "Kuickey $GITHUB_REF_NAME" \
+            --notes-file - "$setup" "$zip" SHA256SUMS.txt <<'NOTES'
+          Versión de pruebas para **Windows 11 x64**. Los ejecutables aún no tienen firma digital.
+
+          - Para **instalar**, ejecuta `kuickey-windows-x64-setup.exe` y abre Kuickey desde Inicio.
+          - Para usar la **versión portable**, extrae `kuickey-windows-x64.zip` y ejecuta `kuickey.exe`.
+
+          Si Flow Launcher usa Alt + Espacio, ciérralo o asigna otro atajo a Kuickey desde la bandeja.
+          Prueba `ws` para buscar WhatsApp y `12*3` seguido de Enter para copiar 36. La búsqueda de archivos se activa por carpeta en Configuración.
+
+          Cierra Kuickey desde la bandeja antes de actualizar o desinstalar. Los ajustes y favoritos se conservan.
+          NOTES

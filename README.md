@@ -1,0 +1,75 @@
+# Kuickey
+
+A keyboard launcher for Windows 11 x64, built with Rust and GPUI. Search apps and selected folders, or type a calculation and copy the answer. The launcher works locally without a network account.
+
+[Guía en español](docs/guia.md) · [MIT license](LICENSE)
+
+## Try it
+
+Choose a Windows package under **Assets** in [GitHub Releases](https://github.com/nzvvr/kuickey/releases). Alpha builds are unsigned and intended for testing.
+
+- **Installer** — Run `kuickey-windows-x64-setup.exe`. Setup installs Kuickey for the current user in `%LOCALAPPDATA%\Programs\Kuickey` and adds it to the Start menu. No administrator rights are needed.
+- **Portable ZIP** — Extract `kuickey-windows-x64.zip` to a permanent location and run `kuickey.exe`.
+
+Both use the same settings. On first launch, choose which folders to include in Settings. Desktop, Documents and Downloads are suggestions. Leave all of them off for application search only. Press Esc to switch to the search field.
+
+| Shortcut | Action |
+| --- | --- |
+| Alt + Space | Show or hide the panel |
+| Up / Down | Select a result or setting |
+| Enter | Open, copy the calculation or apply a setting |
+| Ctrl + K or right-click | Show actions for the selected item |
+| Ctrl + , | Open Settings |
+| Esc | Go back or hide the launcher |
+
+If another launcher owns the shortcut, pick a different combination in Settings. Press Ctrl or Alt together with a letter, digit or Space. Shift is optional. The tray menu opens Settings even when the hotkey is unavailable. Use it to refresh the catalog or quit.
+
+Try `vsc` for Visual Studio Code or `ws` for WhatsApp. Select your preferred match and press Enter. Repeated choices affect ranking. For a permanent first result, use **Pin for this query**. **Add to favorites** controls the empty search screen independently. Only favorite and frequently used applications appear there.
+
+Search matches names using ordered, possibly noncontiguous letters. Apps come from the Start menu, the App Paths registry keys and Windows packaged apps. Files are matched by name under the folders you enable. The catalog lives in memory. Kuickey watches those folders for changes and skips reparse points, including junctions and some cloud placeholders.
+
+The calculator supports `+ - * / ^`, parentheses, postfix percentages, decimal points or commas, `pi`, `e`, `sqrt`, `cbrt`, `abs`, `round`, `exp`, `ln`, `log` (base 10), `log2`, and trigonometric and inverse trigonometric functions in radians. Try `200*15%`, `12*3` and `sin(pi/2)`. Results use floating-point arithmetic. Incomplete or invalid expressions don't produce a calculator row.
+
+## Local settings
+
+Settings are saved immediately under `%LOCALAPPDATA%\Kuickey`. Quit before editing TOML by hand.
+
+- `config.toml` contains the hotkey, theme, language, startup preference and selected folder paths.
+- `preferences.toml` contains favorites, per-query pins and selection counts keyed by hashes. Hashes are identifiers, not encryption. Clear learned preferences in Settings to keep only explicit favorites and pins.
+- `timings.csv` is written only if the process starts with `KUICKEY_BENCH` set. It contains operation names and durations in microseconds.
+
+Starting with Windows is opt-in and uses the current user's Run key. Quit from the tray before updating or removing Kuickey.
+
+- For an installed copy, run the new installer to update or use **Settings → Apps → Installed apps** to uninstall. The uninstaller removes the login entry if it points to the installed copy.
+- For a portable copy, turn off startup in Kuickey before moving or deleting the extracted folder.
+
+Remove `%LOCALAPPDATA%\Kuickey` separately if you want to erase preferences.
+
+## Build
+
+Use stable Rust for `x86_64-pc-windows-msvc`, Visual Studio Build Tools with **Desktop development with C++**, and the Windows SDK including `fxc.exe`. GPUI uses Direct3D 11. See [GPUI on Windows](https://gpui.rs/docs/platforms/windows/).
+
+Run in Developer PowerShell from the repository root.
+
+```powershell
+cargo run --locked
+```
+
+Quit from the tray before replacing the executable. To check and package a release, run the following commands.
+
+```powershell
+cargo fmt --all --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked --all-targets
+.\scripts\package.ps1
+```
+
+The script writes `dist\kuickey-windows-x64.zip`. To also build `dist\kuickey-windows-x64-setup.exe`, install [NSIS](https://nsis.sourceforge.io/) 3.10 or later and run `.\scripts\package.ps1 -Installer`. The Windows workflow uploads the ZIP and the unsigned installer as separate artifacts. It checks silent installation, reinstallation and removal before uploading the installer. Updates are manual.
+
+The core tests also run on Linux via `cargo test --locked`. For a synthetic matching benchmark, run `cargo test --locked --release --test search latency_sample -- --ignored --nocapture`. Measure the complete application on Windows following the [validation guide](docs/guia.md#validación-en-windows).
+
+## Development
+
+The portable library owns the calculator, file catalog, ranking, configuration and search state. The Windows binary connects GPUI to the Shell, notification area, hotkey and background workers. A query sequence rejects late results and a separate folder generation rejects scans for revoked locations.
+
+Add a built-in provider by implementing `SearchProvider` and registering it with `Engine`. The interface is internal to this project. Separately installable extensions and service integrations are future work.
