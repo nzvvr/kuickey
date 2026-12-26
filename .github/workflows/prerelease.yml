@@ -1,0 +1,69 @@
+name: Publish alpha
+on:
+  workflow_run:
+    workflows: [Windows]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+concurrency: alpha-${{ github.event.workflow_run.head_sha }}
+
+jobs:
+  prerelease:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Match the tested commit to an unpublished alpha tag
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          version=$(gh api "$repo/contents/Cargo.toml?ref=$SHA" -H 'Accept: application/vnd.github.raw+json' |
+            python3 -c 'import sys,tomllib; print(tomllib.load(sys.stdin.buffer)["package"]["version"])')
+          tag="v$version"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || exit 0
+          [[ "$BRANCH" == main || "$BRANCH" == "$tag" ]] || exit 0
+          tags=$(gh api "$repo/tags?per_page=100" --paginate --jq ".[] | select(.commit.sha == \"$SHA\") | .name")
+          grep -Fxq "$tag" <<< "$tags" || exit 0
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 0; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v8
+        if: steps.version.outputs.tag
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          pattern: kuickey-windows-x64*
+          merge-multiple: true
+          skip-decompress: true
+      - name: Publish the tested packages
+        if: steps.version.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          setup=kuickey-windows-x64-setup.exe
+          zip=kuickey-windows-x64.zip
+          unzip -tq "$zip"
+          sha256sum "$setup" "$zip" > SHA256SUMS.txt
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --latest=false --title "Kuickey $TAG" \
+            --notes-file - "$setup" "$zip" SHA256SUMS.txt <<'NOTES'
+          Versión de pruebas para **Windows 11 x64**. Los ejecutables aún no tienen firma digital.
+
+          - Para **instalar**, ejecuta `kuickey-windows-x64-setup.exe` y abre Kuickey desde Inicio.
+          - Para usar la **versión portable**, extrae `kuickey-windows-x64.zip` y ejecuta `kuickey.exe`.
+
+          Si Flow Launcher usa Alt + Espacio, ciérralo o asigna otro atajo a Kuickey desde la bandeja.
+          Prueba `ws` para buscar WhatsApp y `12*3` seguido de Enter para copiar 36. La búsqueda de archivos se activa por carpeta en Configuración.
+
+          Cierra Kuickey desde la bandeja antes de actualizar o desinstalar. Los ajustes y favoritos se conservan.
+          NOTES

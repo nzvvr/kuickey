@@ -78,37 +78,3 @@ jobs:
           path: dist/kuickey-windows-x64-setup.exe
           archive: false
           if-no-files-found: error
-  prerelease:
-    needs: check-and-package
-    if: startsWith(github.ref, 'refs/tags/v') && contains(github.ref_name, '-alpha.')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: kuickey-windows-x64*
-          merge-multiple: true
-          skip-decompress: true
-      - name: Publish the tested packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          setup=kuickey-windows-x64-setup.exe
-          zip=kuickey-windows-x64.zip
-          unzip -tq "$zip"
-          sha256sum "$setup" "$zip" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --latest=false --title "Kuickey $GITHUB_REF_NAME" \
-            --notes-file - "$setup" "$zip" SHA256SUMS.txt <<'NOTES'
-          Versión de pruebas para **Windows 11 x64**. Los ejecutables aún no tienen firma digital.
-
-          - Para **instalar**, ejecuta `kuickey-windows-x64-setup.exe` y abre Kuickey desde Inicio.
-          - Para usar la **versión portable**, extrae `kuickey-windows-x64.zip` y ejecuta `kuickey.exe`.
-
-          Si Flow Launcher usa Alt + Espacio, ciérralo o asigna otro atajo a Kuickey desde la bandeja.
-          Prueba `ws` para buscar WhatsApp y `12*3` seguido de Enter para copiar 36. La búsqueda de archivos se activa por carpeta en Configuración.
-
-          Cierra Kuickey desde la bandeja antes de actualizar o desinstalar. Los ajustes y favoritos se conservan.
-          NOTES
