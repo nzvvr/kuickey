@@ -27,19 +27,12 @@ impl Launch {
         })?;
         Ok(())
     }
-
-    pub fn record_success(&self, prefs: &mut Arc<Preferences>) -> bool {
-        if !matches!(self.action, Action::Open | Action::Elevate) {
-            return false;
-        }
-        Arc::make_mut(prefs).opened(&self.target.id(), &self.query);
-        true
-    }
 }
 
 #[derive(Default)]
 pub struct Launches {
     generation: u64,
+    cleared_through: u64,
     pending: bool,
 }
 
@@ -65,6 +58,22 @@ impl Launches {
 
     pub fn finish(&mut self, launch: &Launch) -> bool {
         self.generation == launch.id && std::mem::take(&mut self.pending)
+    }
+
+    pub fn clear_learning(&mut self, prefs: &mut Arc<Preferences>) {
+        // A previous request may still be waiting for a response from Windows.
+        self.cleared_through = self.generation;
+        Arc::make_mut(prefs).clear_learning();
+    }
+
+    pub fn record_success(&self, launch: &Launch, prefs: &mut Arc<Preferences>) -> bool {
+        if launch.id <= self.cleared_through
+            || !matches!(launch.action, Action::Open | Action::Elevate)
+        {
+            return false;
+        }
+        Arc::make_mut(prefs).opened(&launch.target.id(), &launch.query);
+        true
     }
 }
 
@@ -103,7 +112,7 @@ mod tests {
         let next = launches.begin(&client, Action::Open, "lol").unwrap();
         assert!(!launches.finish(&old));
         let mut prefs = Arc::default();
-        assert!(old.record_success(&mut prefs));
+        assert!(launches.record_success(&old, &mut prefs));
         assert_eq!(prefs.affinity(&client.id(), &fingerprint("lea")), 1);
         assert_eq!(prefs.affinity(&client.id(), &fingerprint("lol")), 0);
         assert!(launches.finish(&next));
@@ -117,7 +126,22 @@ mod tests {
         launches.dismiss();
         assert!(!launches.finish(&reveal));
         let mut prefs = Arc::default();
-        assert!(!reveal.record_success(&mut prefs));
+        assert!(!launches.record_success(&reveal, &mut prefs));
         assert_eq!(prefs.frequency(&target.id()), 0);
+    }
+
+    #[test]
+    fn clearing_learning_also_discards_in_flight_choices() {
+        let mut launches = Launches::default();
+        let target = Target::Program("client.lnk".into());
+        let mut prefs = Arc::default();
+        let pending = launches.begin(&target, Action::Open, "old").unwrap();
+        launches.dismiss();
+        launches.clear_learning(&mut prefs);
+        let next = launches.begin(&target, Action::Elevate, "new").unwrap();
+        assert!(launches.record_success(&next, &mut prefs));
+        assert!(!launches.record_success(&pending, &mut prefs));
+        assert_eq!(prefs.frequency(&target.id()), 1);
+        assert_eq!(prefs.affinity(&target.id(), &fingerprint("old")), 0);
     }
 }

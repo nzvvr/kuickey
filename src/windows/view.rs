@@ -179,7 +179,9 @@ impl Panel {
                 d.child(format!("{} / {}", index + 1, rows.len()))
             });
         let mut list = div()
-            .id("items")
+            // Mouse-down state belongs to the displayed results. A refresh
+            // between press and release must not launch a replacement row.
+            .id(("items", self.rows_revision))
             .on_scroll(cx.listener(|_, _: &ScrollEvent, window, cx| {
                 cx.on_next_frame(window, |this, _, _| {
                     if this.visible && this.mode == Mode::Search {
@@ -248,6 +250,14 @@ impl Panel {
         p: Palette,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let revision = self.rows_revision;
+        let mode = self.mode;
+        let current = move |panel: &Panel| {
+            panel.visible
+                && !panel.choosing
+                && panel.mode == mode
+                && panel.rows_revision == revision
+        };
         let tint = if selected { p.accent } else { p.muted };
         let graphic = if let Some(image) = row.image {
             img(image).size(px(26.)).into_any_element()
@@ -310,6 +320,7 @@ impl Panel {
                     .child(row.trailing),
             )
             .on_click(cx.listener(move |this, _, window, cx| match this.mode {
+                _ if !current(this) => (),
                 Mode::Search if this.pending.is_some() || i >= this.hits.len() => (),
                 Mode::Search => {
                     this.selected = i;
@@ -328,7 +339,11 @@ impl Panel {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
-                    if this.mode == Mode::Search && this.pending.is_none() && i < this.hits.len() {
+                    if current(this)
+                        && this.mode == Mode::Search
+                        && this.pending.is_none()
+                        && i < this.hits.len()
+                    {
                         this.selected = i;
                         this.switch(Mode::Actions, window, cx);
                     }

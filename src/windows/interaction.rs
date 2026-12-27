@@ -1,8 +1,35 @@
 //! Keyboard navigation, shortcut capture and changes to launcher settings.
-use super::{Mode, Panel, shell};
+use super::{Event, Mode, Panel, shell};
 use gpui::{Context, KeystrokeEvent, Modifiers, PathPromptOptions, Window};
 use shortcnt::settings::{self, Language, Settings, Theme};
-use std::{path::PathBuf, sync::Arc};
+use std::{path::PathBuf, time::Instant};
+
+// An arrow pressed after typing belongs to the next set of results.
+// Wrap only when its length is known, even if the previous list was empty.
+pub(super) struct PendingSearch {
+    pub started: Instant,
+    offset: isize,
+    pub execute: bool,
+}
+
+impl PendingSearch {
+    pub fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            offset: 0,
+            execute: false,
+        }
+    }
+
+    fn navigate(&mut self, backwards: bool) {
+        self.offset += if backwards { -1 } else { 1 };
+        self.execute = false;
+    }
+
+    pub fn selected(&self, len: usize) -> usize {
+        self.offset.rem_euclid(len.max(1) as isize) as usize
+    }
+}
 
 #[derive(Clone)]
 pub(super) enum Setting {
@@ -42,8 +69,19 @@ impl Panel {
 
     fn apply(&mut self, next: Settings, window: &mut Window, cx: &mut Context<Self>) {
         let key_changed = next.hotkey != self.config.hotkey;
-        if key_changed && !self.native.register(&next.hotkey) {
+        // A saved shortcut may have failed to register at startup. Capturing
+        // the same combination is a retry even if the TOML doesn't change.
+        let capture = self.mode == Mode::Capture;
+        if capture {
+            self.mode = Mode::Settings;
+        }
+        if (capture || key_changed) && !self.native.register(&next.hotkey) {
             self.hotkey_error();
+            cx.notify();
+            return;
+        }
+        if capture && !key_changed {
+            self.status = None;
             cx.notify();
             return;
         }
@@ -65,6 +103,7 @@ impl Panel {
             return;
         }
         if self.config.folders != next.folders {
+            self.rows_revision += 1;
             self.worker.folders(next.folders.clone());
         }
         self.config = next;
@@ -101,7 +140,7 @@ impl Panel {
             }
             Setting::Startup => next.start_at_login = !next.start_at_login,
             Setting::Clear => {
-                Arc::make_mut(&mut self.prefs).clear_learning();
+                self.launches.clear_learning(&mut self.prefs);
                 self.note(
                     "Learned preferences cleared",
                     "Preferencias aprendidas eliminadas",
@@ -125,26 +164,50 @@ impl Panel {
                     multiple: true,
                     prompt: None,
                 });
-                cx.spawn_in(window, async move |weak, cx| {
-                    let result = prompt.await;
-                    let _ = weak.update_in(cx, |panel, window, cx| {
-                        panel.choosing = false;
-                        if let Ok(Ok(Some(paths))) = result {
-                            for path in paths {
-                                if !next.folders.contains(&path) {
-                                    next.folders.push(path);
-                                }
-                            }
-                            panel.apply(next, window, cx);
-                        }
-                        panel.focus.focus(window, cx);
-                    });
+                let ui = self.worker.ui.clone();
+                cx.spawn(async move |_, _| {
+                    let result = prompt
+                        .await
+                        .map_err(|_| ())
+                        .and_then(|paths| paths.map_err(|_| ()));
+                    let _ = ui.try_send(Event::FoldersChosen(result));
                 })
                 .detach();
                 return;
             }
         }
         self.apply(next, window, cx);
+    }
+
+    pub(super) fn folders_chosen(
+        &mut self,
+        result: Result<Option<Vec<PathBuf>>, ()>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.choosing = false;
+        match result {
+            Ok(Some(paths)) => {
+                let mut next = self.config.clone();
+                for path in paths {
+                    if !next.folders.contains(&path) {
+                        next.folders.push(path);
+                    }
+                }
+                if next.folders != self.config.folders {
+                    self.apply(next, window, cx);
+                }
+            }
+            Ok(None) => (),
+            Err(()) => {
+                self.note(
+                    "Could not open the folder picker.",
+                    "No se pudo abrir el selector de carpetas.",
+                );
+                cx.notify();
+            }
+        }
+        self.focus.focus(window, cx);
     }
 
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -172,7 +235,6 @@ impl Panel {
                 cx.notify();
                 return;
             };
-            self.mode = Mode::Settings;
             self.apply(
                 Settings {
                     hotkey: key,
@@ -186,28 +248,7 @@ impl Panel {
         } else if ctrl && key == "k" && !self.hits.is_empty() && self.mode == Mode::Search {
             self.switch(Mode::Actions, window, cx);
         } else if matches!(key, "up" | "down" | "tab") {
-            let len = match self.mode {
-                Mode::Search => self.hits.len(),
-                Mode::Actions => self.actions().len(),
-                _ => self.options().len(),
-            };
-            if len != 0 {
-                let cursor = if self.mode == Mode::Search {
-                    &mut self.selected
-                } else {
-                    &mut self.cursor
-                };
-                if key == "up" || (key == "tab" && mods.shift) {
-                    *cursor = (*cursor + len - 1) % len;
-                } else {
-                    *cursor = (*cursor + 1) % len;
-                }
-                self.scroll.scroll_to_item(*cursor);
-                if self.mode == Mode::Search {
-                    self.load_icons();
-                }
-                cx.notify();
-            }
+            self.navigate(key == "up" || (key == "tab" && mods.shift), cx);
         } else if key == "enter" {
             if self.mode == Mode::Settings {
                 self.setting(window, cx)
@@ -219,6 +260,37 @@ impl Panel {
         }
         window.prevent_default();
         cx.stop_propagation();
+    }
+
+    fn navigate(&mut self, backwards: bool, cx: &mut Context<Self>) {
+        if self.mode == Mode::Search
+            && let Some(pending) = &mut self.pending
+        {
+            pending.navigate(backwards);
+            return;
+        }
+        let len = match self.mode {
+            Mode::Search => self.hits.len(),
+            Mode::Actions => self.actions().len(),
+            _ => self.options().len(),
+        };
+        if len == 0 {
+            return;
+        }
+        let cursor = if self.mode == Mode::Search {
+            &mut self.selected
+        } else {
+            &mut self.cursor
+        };
+        *cursor = (*cursor + if backwards { len - 1 } else { 1 }) % len;
+        self.scroll.scroll_to_item(*cursor);
+        if len > 1 {
+            self.launches.dismiss();
+        }
+        if self.mode == Mode::Search {
+            self.load_icons();
+        }
+        cx.notify();
     }
 }
 
@@ -239,4 +311,23 @@ fn shortcut(key: &str, m: Modifiers) -> Option<String> {
         text.push_str(&key.to_ascii_uppercase());
     }
     settings::Hotkey::parse(&text).map(|_| text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PendingSearch;
+
+    #[test]
+    fn quick_navigation_wraps_with_the_incoming_result_count() {
+        let mut pending = PendingSearch::new();
+        pending.navigate(false);
+        assert_eq!(pending.selected(3), 1);
+        assert_eq!(pending.selected(0), 0);
+        pending.execute = true;
+        pending.navigate(true);
+        assert!(!pending.execute);
+        pending.navigate(true);
+        assert_eq!(pending.selected(3), 2);
+        assert_eq!(pending.selected(1), 0);
+    }
 }

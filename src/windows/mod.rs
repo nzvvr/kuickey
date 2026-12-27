@@ -14,6 +14,7 @@ use gpui_base::{
     Root,
     input::{InputEvent, InputState},
 };
+use interaction::PendingSearch;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use shortcnt::{
     search::{Action, SearchResult, Target},
@@ -39,6 +40,7 @@ enum Event {
     Quit,
     Refresh,
     WatchError,
+    FoldersChosen(Result<Option<Vec<PathBuf>>, ()>),
     ShellFinished(Launch, bool),
     Results(u64, Vec<SearchResult>),
     Icon(Target, Option<Arc<gpui::RenderImage>>),
@@ -154,6 +156,7 @@ struct Panel {
     es: bool,
     dark: bool,
     seq: u64,
+    rows_revision: u64,
     query: String,
     hits: Vec<SearchResult>,
     selected: usize,
@@ -162,8 +165,7 @@ struct Panel {
     icons: VecDeque<(Target, Option<Arc<RenderImage>>)>,
     suggestions: Vec<PathBuf>,
     status: Option<String>,
-    pending: Option<Instant>,
-    enter_when_ready: bool,
+    pending: Option<PendingSearch>,
     launches: Launches,
 }
 
@@ -215,7 +217,13 @@ impl Panel {
         })
         .detach();
         cx.observe_window_activation(window, |this, window, cx| {
-            if !window.is_window_active() && this.visible && !this.choosing {
+            // Win32 activation callbacks are deferred. The panel may already
+            // have regained focus since this deactivation was queued.
+            if !window.is_window_active()
+                && this.visible
+                && !this.choosing
+                && !this.native.is_foreground()
+            {
                 this.hide(window, cx)
             }
         })
@@ -258,6 +266,7 @@ impl Panel {
             es: false,
             dark: false,
             seq: 0,
+            rows_revision: 0,
             query: String::new(),
             hits: vec![],
             selected: 0,
@@ -267,7 +276,6 @@ impl Panel {
             suggestions: shell::suggested(),
             status: None,
             pending: None,
-            enter_when_ready: false,
             launches: Launches::default(),
         };
         this.appearance(window, cx);
@@ -349,13 +357,21 @@ impl Panel {
 
     fn event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
+            Event::Show | Event::Settings | Event::Toggle(_) | Event::Hide if self.choosing => (),
+            Event::Toggle(_) if self.mode == Mode::Capture => {
+                // Windows delivers the currently registered combination as
+                // WM_HOTKEY instead of a normal key press.
+                self.status = None;
+                self.switch(Mode::Settings, window, cx);
+            }
+            Event::FoldersChosen(result) => self.folders_chosen(result, window, cx),
             Event::Show => self.show(false, Instant::now(), window, cx),
             Event::Settings => self.show(true, Instant::now(), window, cx),
             Event::Toggle(t) if !self.visible => self.show(false, t, window, cx),
             Event::Toggle(_) | Event::Hide => self.hide(window, cx),
             Event::Quit => cx.quit(),
             Event::ShellFinished(launch, ok) => {
-                if ok && launch.record_success(&mut self.prefs) {
+                if ok && self.launches.record_success(&launch, &mut self.prefs) {
                     self.save_preferences();
                 }
                 if self.launches.finish(&launch) {
@@ -380,25 +396,38 @@ impl Panel {
                 if seq != self.seq || !self.visible || self.mode != Mode::Search {
                     return;
                 }
-                let was_pending = self.pending.take();
+                let pending = self.pending.take();
+                if pending.is_some()
+                    || self
+                        .hits
+                        .iter()
+                        .map(|h| &h.target)
+                        .ne(hits.iter().map(|h| &h.target))
+                {
+                    self.rows_revision += 1;
+                }
                 // Preserve the selection on index refreshes, not on a new query.
-                self.selected = if was_pending.is_some() {
-                    0
+                let previous = self.selected;
+                self.selected = if let Some(request) = &pending {
+                    request.selected(hits.len())
                 } else {
                     self.hits
                         .get(self.selected)
                         .and_then(|old| hits.iter().position(|h| h.target == old.target))
                         .unwrap_or_default()
                 };
+                if !hits.is_empty() && (pending.is_some() || self.selected != previous) {
+                    self.scroll.scroll_to_item(self.selected);
+                }
                 self.hits = hits;
-                if let Some(start) = was_pending
+                if let Some(request) = &pending
                     && !self.query.trim().is_empty()
                 {
-                    measure("search", start, window);
+                    measure("search", request.started, window);
                 }
                 self.load_icons();
                 cx.notify();
-                if std::mem::take(&mut self.enter_when_ready) {
+                if pending.is_some_and(|request| request.execute) {
                     self.execute(window, cx);
                 }
             }
@@ -478,6 +507,7 @@ impl Panel {
             return;
         }
         self.visible = false;
+        self.rows_revision += 1;
         let _ = self.worker.icons.force_send(Vec::new());
         self.trim_icons(ICON_PAGE, window, cx);
         self.mode = Mode::Search;
@@ -485,7 +515,6 @@ impl Panel {
         self.seq += 1;
         self.status = None;
         self.pending = None;
-        self.enter_when_ready = false;
         self.launches.dismiss();
         self.query.clear();
         self.hits.clear();
@@ -502,6 +531,7 @@ impl Panel {
             return;
         }
         self.mode = mode;
+        self.rows_revision += 1;
         self.launches.dismiss();
         self.cursor = 0;
         self.scroll = ScrollHandle::new();
@@ -510,7 +540,7 @@ impl Panel {
             self.search(cx);
         } else {
             self.focus.focus(window, cx);
-            self.enter_when_ready = false;
+            self.pending = None;
             let _ = self.worker.search.send(Request::Query(None));
         }
         cx.notify();
@@ -520,8 +550,7 @@ impl Panel {
         // Keep the last card visible until the worker replaces it to avoid
         // collapsing and expanding the window region on every keystroke.
         self.selected = 0;
-        self.pending = Some(Instant::now());
-        self.enter_when_ready = false;
+        self.pending = Some(PendingSearch::new());
         self.launches.dismiss();
         self.scroll.set_offset(point(px(0.), px(0.)));
         let _ = self.worker.search.send(Request::Query(Some(Query {
@@ -544,8 +573,10 @@ impl Panel {
             .unwrap_or_default()
     }
     fn execute(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.mode == Mode::Search && self.pending.is_some() {
-            self.enter_when_ready = true;
+        if self.mode == Mode::Search
+            && let Some(pending) = &mut self.pending
+        {
+            pending.execute = true;
             return;
         }
         let Some(hit) = self.hits.get(self.selected) else {

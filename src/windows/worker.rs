@@ -21,7 +21,7 @@ pub enum Index {
 }
 
 pub struct Worker {
-    ui: async_channel::Sender<Event>,
+    pub ui: async_channel::Sender<Event>,
     pub search: mpsc::Sender<Request>,
     pub index: mpsc::Sender<Index>,
     pub icons: async_channel::Sender<Vec<SearchResult>>,
