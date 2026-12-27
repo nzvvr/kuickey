@@ -14,7 +14,7 @@ use gpui_base::{
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use shortcnt::{
     search::{Action, SearchResult, Target},
-    settings::{self, Language, Preferences, Settings, Theme, fingerprint},
+    settings::{self, Language, Preferences, Profile, Settings, Theme, fingerprint},
 };
 use std::{collections::VecDeque, fs, path::PathBuf, sync::Arc, time::Instant};
 use windows::Win32::{Foundation::HWND, Globalization::GetUserDefaultUILanguage};
@@ -44,9 +44,9 @@ pub fn run() {
     let Some(base) = std::env::var_os("LOCALAPPDATA") else {
         return native::error("LOCALAPPDATA is unavailable.");
     };
-    let dir = match settings::data_dir(base.as_ref()) {
-        Ok(dir) => dir,
-        Err(e) => return native::error(&e.to_string()),
+    let profile = match Profile::open(base.as_ref()) {
+        Ok(profile) => profile,
+        Err(e) => return native::error(&format!("Could not open the Shortcnt profile. {e}")),
     };
     gpui_platform::application().run(move |cx| {
         gpui_base::init(cx);
@@ -75,7 +75,7 @@ pub fn run() {
             ..Default::default()
         };
         let opened = cx.open_window(options, move |window, cx| {
-            let panel = cx.new(|cx| Panel::new(dir, window, cx));
+            let panel = cx.new(|cx| Panel::new(profile, window, cx));
             measure("startup", startup, window);
             cx.new(|cx| Root::new(panel, window, cx))
         });
@@ -122,22 +122,8 @@ struct Panel {
     enter_when_ready: bool,
 }
 
-fn load_or_backup<T: serde::de::DeserializeOwned + Default>(path: &std::path::Path) -> (T, bool) {
-    match settings::load(path) {
-        Ok(data) => (data, false),
-        Err(_) => {
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            let _ = fs::rename(path, path.with_extension(format!("invalid-{stamp}.toml")));
-            (T::default(), true)
-        }
-    }
-}
-
 impl Panel {
-    fn new(dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(profile: Profile, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let RawWindowHandle::Win32(handle) =
             HasWindowHandle::window_handle(window).unwrap().as_raw()
         else {
@@ -145,10 +131,13 @@ impl Panel {
         };
         let (tx, rx) = async_channel::unbounded();
         let native = native::Native::attach(HWND(handle.hwnd.get() as *mut _), tx.clone());
-        let file = dir.join("config.toml");
-        let first = !file.exists();
-        let (config, broken) = load_or_backup::<Settings>(&file);
-        let (prefs, broken_prefs) = load_or_backup::<Preferences>(&dir.join("preferences.toml"));
+        let Profile {
+            dir,
+            config,
+            prefs,
+            first_run,
+            recovered,
+        } = profile;
         let worker = Worker::start(tx.clone(), cx.svg_renderer());
         let _ = worker.index.send(Index::Apps);
         worker.folders(config.folders.clone());
@@ -225,14 +214,11 @@ impl Panel {
             enter_when_ready: false,
         };
         this.appearance(window, cx);
-        if broken || broken_prefs {
+        if recovered {
             this.note(
                 "Invalid TOML. Defaults restored.",
                 "TOML inválido. Se restauraron los valores iniciales.",
             );
-        }
-        if (first || broken) && settings::save(&file, &this.config).is_err() {
-            this.write_error();
         }
         if this.config.start_at_login && shell::set_startup(true).is_err() {
             this.write_error();
@@ -241,7 +227,7 @@ impl Panel {
         if !registered {
             this.hotkey_error();
         }
-        if first || broken || broken_prefs || !registered {
+        if first_run || recovered || !registered {
             let _ = tx.try_send(Event::Settings);
         } else if !std::env::args_os().any(|s| s == "--background") {
             let _ = tx.try_send(Event::Show);

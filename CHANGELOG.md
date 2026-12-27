@@ -9,6 +9,7 @@ Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for te
 - The rounded search bar stays above the taskbar on the active monitor. A separate results card grows upward and scrolls when more than seven rows match.
 - Search results use local Papirus icons for supported apps, folders and file types, with Windows icons as a fallback.
 - Embedded Hairline UI icons for the search bar, settings, actions, calculator and favorite markers.
+- Profile recovery now preserves invalid TOML before restoring defaults. A read or backup failure stops startup to protect the existing profile.
 
 ## 0.1.0-alpha.2
 

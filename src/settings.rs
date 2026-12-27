@@ -96,9 +96,56 @@ pub fn data_dir(local_app_data: &Path) -> io::Result<PathBuf> {
 
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     match fs::read_to_string(path) {
-        Ok(data) => toml::from_str(&data).map_err(io::Error::other),
+        Ok(data) => {
+            toml::from_str(&data).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
         Err(e) => Err(e),
+    }
+}
+
+/// Load both files before launching the UI. I/O failures must not turn an existing
+/// profile into a fresh one or let the next save overwrite unreadable settings.
+pub struct Profile {
+    pub dir: PathBuf,
+    pub config: Settings,
+    pub prefs: Preferences,
+    pub first_run: bool,
+    pub recovered: bool,
+}
+
+impl Profile {
+    pub fn open(local_app_data: &Path) -> io::Result<Self> {
+        let dir = data_dir(local_app_data)?;
+        let file = dir.join("config.toml");
+        let first_run = !file.try_exists()?;
+        let (config, broken_config) = load_or_backup::<Settings>(&file)?;
+        let (prefs, broken_prefs) = load_or_backup::<Preferences>(&dir.join("preferences.toml"))?;
+        if first_run || broken_config {
+            save(&file, &config)?;
+        }
+        Ok(Self {
+            dir,
+            config,
+            prefs,
+            first_run,
+            recovered: broken_config || broken_prefs,
+        })
+    }
+}
+
+fn load_or_backup<T: DeserializeOwned + Default>(path: &Path) -> io::Result<(T, bool)> {
+    match load(path) {
+        Ok(data) => Ok((data, false)),
+        Err(err) if err.kind() == io::ErrorKind::InvalidData => {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos();
+            fs::rename(path, path.with_extension(format!("invalid-{stamp}.toml")))?;
+            Ok((T::default(), true))
+        }
+        Err(err) => Err(err),
     }
 }
 
@@ -167,6 +214,46 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn malformed_profile_is_backed_up_and_recovers_once() {
+        let base = std::env::temp_dir().join(format!("shortcnt-recovery-{}", std::process::id()));
+        let profile = Profile::open(&base).unwrap();
+        assert!(profile.first_run && !profile.recovered);
+        let config = profile.dir.join("config.toml");
+        fs::write(&config, "hotkey = [").unwrap();
+        fs::write(profile.dir.join("preferences.toml"), "favorites = ['app']").unwrap();
+        let restored = Profile::open(&base).unwrap();
+        assert!(restored.recovered && !restored.first_run);
+        assert!(restored.prefs.favorites.contains("app"));
+        let backup = fs::read_dir(&profile.dir)
+            .unwrap()
+            .flatten()
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("config.invalid-")
+            })
+            .unwrap();
+        assert_eq!(fs::read_to_string(backup.path()).unwrap(), "hotkey = [");
+        assert_eq!(load::<Settings>(&config).unwrap(), Settings::default());
+        assert!(!Profile::open(&base).unwrap().recovered);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn read_errors_leave_the_profile_untouched() {
+        let base = std::env::temp_dir().join(format!("shortcnt-io-{}", std::process::id()));
+        let dir = data_dir(&base).unwrap();
+        let config = dir.join("config.toml");
+        // A directory causes a read failure even if the test runs as an administrator.
+        fs::create_dir(&config).unwrap();
+        assert!(Profile::open(&base).is_err());
+        assert!(config.is_dir());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn imports_only_profile_files_and_preserves_changes() {

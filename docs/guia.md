@@ -59,7 +59,7 @@ En Windows, instala Rust mediante rustup, las herramientas de C++ de Visual Stud
 - Shortcnt guarda los ajustes en `%LOCALAPPDATA%\Shortcnt\config.toml` y las preferencias en `preferences.toml`. El índice de archivos se reconstruye en memoria. No se indexa el contenido de los documentos.
 - **Borrar preferencias aprendidas** conserva tus favoritos y fijaciones manuales. Para borrar todos los datos, desactiva el inicio automático, sal desde la bandeja y elimina la carpeta local de Shortcnt. Si migraste desde Kuickey, elimina también su carpeta de datos para evitar que vuelva a importarse.
 - Si una aplicación nueva no aparece, utiliza **Actualizar índice** en la bandeja. Revisa también los permisos de las carpetas. Los archivos de nube marcados como puntos de reanálisis pueden quedar excluidos.
-- Si un TOML es inválido, Shortcnt intenta conservar una copia con el sufijo `invalid-<fecha>.toml` y carga los valores iniciales. Sal del programa antes de corregir el archivo.
+- Si un TOML es inválido, Shortcnt conserva el original con el sufijo `invalid-<fecha>.toml` antes de recuperar los valores iniciales de ese archivo. Si no puede leer el perfil o guardar la copia, detiene el inicio. Revisa los permisos y el espacio disponible antes de volver a abrirlo.
 - El arranque con Windows está desactivado inicialmente. Si lo activas, Shortcnt se inicia oculto. Desactívalo antes de mover el ejecutable.
 
 ## Validación en Windows
