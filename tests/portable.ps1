@@ -17,8 +17,10 @@ foreach ($path in @('LICENSE', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', '
 foreach ($file in Get-ChildItem -LiteralPath 'assets/papirus' -File) {
     $expected["papirus/$($file.Name)"] = $file.FullName
 }
-foreach ($file in Get-ChildItem -Path 'assets/brand/shortcnt-*.svg') {
-    $expected["assets/brand/$($file.Name)"] = $file.FullName
+foreach ($theme in 'dark', 'light') {
+    foreach ($logo in "shortcnt-mono-$theme.svg", "shortcnt-keycap-mono-$theme.svg") {
+        $expected["assets/brand/$logo"] = "assets/brand/$logo"
+    }
 }
 
 $archive = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath $Zip).FullName)

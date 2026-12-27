@@ -25,7 +25,7 @@ try {
     # Keep relative logo links working when the docs are opened offline.
     $archive = [IO.Compression.ZipFile]::Open((Get-Item $zip).FullName, 'Update')
     try {
-        foreach ($logo in Get-ChildItem -Path 'assets/brand/shortcnt-*.svg') {
+        foreach ($logo in Get-ChildItem -Path 'assets/brand/shortcnt-*mono-*.svg') {
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
                 $archive, $logo.FullName, "assets/brand/$($logo.Name)"
             ) | Out-Null
@@ -41,6 +41,13 @@ try {
         if (!(Test-Path -LiteralPath $makensis -PathType Leaf)) {
             throw 'Install NSIS 3.10 or newer to build the installer. The portable ZIP is ready.'
         }
+        # NSIS loads x86 plug-ins in-process. The launcher itself remains x64.
+        $pluginTarget = 'i686-pc-windows-msvc'
+        cargo rustc --locked --release -p ocaso --target $pluginTarget -- -C target-feature=+crt-static
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Ocaso build failed. Check the x86 MSVC tools and run rustup target add i686-pc-windows-msvc.'
+        }
+        $plugin = Get-Item -LiteralPath (Join-Path $output "$pluginTarget/release/ocaso.dll")
         $version = $info.ProductVersion
         $fileVersion = $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart -join '.'
         $source = $exe.FullName
@@ -49,7 +56,7 @@ try {
         Get-ChildItem -LiteralPath 'assets/papirus' -File | ForEach-Object {
             'Delete "$INSTDIR\papirus\{0}"' -f $_.Name
         } | Set-Content -LiteralPath $cleanup -Encoding utf8
-        & $makensis /V2 /WX /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DAPP_BINARY=$source" "/DPAPIRUS_UNINSTALL=$cleanup" scripts/installer.nsi
+        & $makensis /V2 /WX /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DAPP_BINARY=$source" "/DOCASO_DIR=$($plugin.DirectoryName)" "/DPAPIRUS_UNINSTALL=$cleanup" scripts/installer.nsi
         if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
         Get-FileHash -LiteralPath 'dist/shortcnt-windows-x64-setup.exe' -Algorithm SHA256
     }

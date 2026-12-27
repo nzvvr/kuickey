@@ -2,10 +2,11 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
-## 0.1.0-alpha.3 (unreleased)
+## 0.1.0-alpha.3
 
 - Renamed Kuickey to Shortcnt across the launcher, Windows installer and portable package. Existing users keep their hotkey, indexed folders, favorites and pinned results.
-- Added light and dark logos to the launcher, notification area, setup wizard and documentation.
+- Added monochrome logos for light and dark backgrounds to the launcher, notification area, setup wizard and documentation.
+- Windows setup now uses a single Ocaso window for language selection, installation progress and opening Shortcnt. New profiles use the selected language, English or Spanish. Existing and imported profiles keep their preferences.
 - The rounded search bar stays above the taskbar on the active monitor. A separate results card grows upward and scrolls when more than seven rows match.
 - Search results use local Papirus icons for supported apps, folders and file types, with Windows icons as a fallback.
 - Embedded Hairline UI icons for the search bar, settings, actions, calculator and favorite markers.
@@ -20,7 +21,7 @@ Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for te
 - Windows builds use a pinned Rust toolchain and a dependency cache. CI checks search latency and audits dependencies.
 - The measurement script can record private working set and private bytes over time. Existing settings, favorites and pins remain compatible.
 
-## [0.1.0-alpha.1](https://github.com/nzvvr/kuickey/releases/tag/v0.1.0-alpha.1)
+## 0.1.0-alpha.1
 
 - First Windows 11 x64 test build with app launching, file and folder search, calculator, favorites, custom hotkey, local configuration and a tray menu.
 - Added an unsigned per-user installer and portable ZIP.

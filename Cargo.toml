@@ -5,6 +5,10 @@ edition = "2024"
 license = "MIT"
 description = "A local, keyboard-first application launcher for Windows 11"
 
+[workspace]
+members = ["installer"]
+default-members = ["."]
+
 [dependencies]
 nucleo-matcher = "0.3.1"
 serde = { version = "1", features = ["derive"] }

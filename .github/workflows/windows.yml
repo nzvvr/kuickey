@@ -47,6 +47,7 @@ jobs:
       - name: Use the pinned Rust toolchain
         run: |
           rustup show active-toolchain
+          rustup target add i686-pc-windows-msvc
           rustc -Vv
       - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
         with:
@@ -57,13 +58,16 @@ jobs:
         shell: pwsh
         run: |
           $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-          if ("v$($metadata.packages[0].version)" -cne $env:GITHUB_REF_NAME) {
+          $launcher = $metadata.packages | Where-Object name -eq 'shortcnt'
+          if ("v$($launcher.version)" -cne $env:GITHUB_REF_NAME) {
             throw 'Tag must match the version in Cargo.toml'
           }
       - name: Format
         run: cargo fmt --all --check
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Lint the NSIS plug-in
+        run: cargo clippy --locked -p ocaso --target i686-pc-windows-msvc -- -D warnings
       - name: Test
         run: cargo test --locked --release --target x86_64-pc-windows-msvc --all-targets
       - name: Check search performance

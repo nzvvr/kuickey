@@ -12,14 +12,18 @@ Shortcnt targets Windows 11 x64. Use the toolchain and Windows SDK described in 
 | `src/windows/interaction.rs`, `rows.rs`, `view.rs` | Handle keyboard input and settings, prepare localized rows and render the cards. |
 | `src/windows/native.rs`, `placement.rs`, `shell.rs` | Manage the window, taskbar position, hotkey, tray and Windows Shell actions. |
 | `src/windows/hairline.rs`, `papirus.rs` | Render interface symbols and resolve application and file icons. |
+| `installer/` | Build the Ocaso window as an x86 Rust plug-in for Unicode NSIS. |
+| `scripts/installer.nsi`, `scripts/package.ps1` | Package the x64 launcher, run setup and manage per-user registration, upgrades and uninstallation. |
 
 Keep module-specific tests alongside the Rust code. Use `tests/` for end-to-end search scenarios, performance checks and package tests. Include a regression test with a bug fix when practical.
 
 ## Brand assets
 
-The [Shortcnt artwork](assets/brand/) includes full logos and standalone keycaps. Use the gradient by default and the `mono` variants for single-color surfaces. Choose `dark` for a dark background and `light` for a light background. Keep the keycap interior transparent.
+Follow the [Shortcnt brand guide](assets/brand/) for the Ocaso palette and localized installer titles. Use the gradient on branded backgrounds and keep the logo monochrome. Choose `mono-dark` for white artwork on dark surfaces and `mono-light` for black artwork on light surfaces. Keep the keycap interior transparent.
 
-The launcher embeds both SVG logos. Windows uses `shortcnt.ico` for dark surfaces and `shortcnt-light.ico` for light ones. When changing the keycap, export both icons at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. The installer uses a 164 × 314 px welcome image and a 150 × 57 px header in `assets/`.
+The launcher embeds both SVG logos. Windows uses `shortcnt.ico` for dark surfaces and `shortcnt-light.ico` for light ones. When changing the keycap, export both icons at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. The Ocaso build combines the white SVG and background at 2× resolution. Keep the 164 × 314 px welcome image and 150 × 57 px header in `assets/` for the standard wizard and uninstaller.
+
+For installer changes, run `rustup target add i686-pc-windows-msvc` once and check the plug-in with `cargo clippy --locked -p ocaso --target i686-pc-windows-msvc -- -D warnings`. The plug-in owns only the interactive window. NSIS reports progress after each installation step and skips the window for `/S`.
 
 ## Branches and commits
 

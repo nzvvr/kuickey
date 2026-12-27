@@ -46,7 +46,7 @@ pub fn run() {
     let Some(base) = std::env::var_os("LOCALAPPDATA") else {
         return native::error("LOCALAPPDATA is unavailable.");
     };
-    let profile = match Profile::open(base.as_ref()) {
+    let profile = match Profile::open_with_language(base.as_ref(), shell::installer_language) {
         Ok(profile) => profile,
         Err(e) => return native::error(&format!("Could not open the Shortcnt profile. {e}")),
     };

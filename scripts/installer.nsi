@@ -6,8 +6,14 @@ AllowSkipFiles off
 !include "MUI2.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
+!addplugindir /x86-unicode "${OCASO_DIR}"
+ReserveFile /plugin ocaso.dll
+
+Var OcasoActive
+Var SetupError
 
 Name "Shortcnt"
+Caption "$(InstallerCaption)"
 OutFile "..\dist\shortcnt-windows-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\Shortcnt"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Shortcnt"
@@ -29,6 +35,13 @@ VIAddVersionKey "LegalCopyright" "Shortcnt contributors"
 !define MUI_HEADERIMAGE_BITMAP "..\assets\setup-header.bmp"
 !define MUI_HEADERIMAGE_UNBITMAP "..\assets\setup-header.bmp"
 !define MUI_HEADERIMAGE_RIGHT
+!define MUI_LANGDLL_WINDOWTITLE "$(InstallerCaption)"
+!define MUI_LANGDLL_INFO "Selecciona un idioma / Choose a language"
+!define MUI_LANGDLL_REGISTRY_ROOT HKCU
+!define MUI_LANGDLL_REGISTRY_KEY "${UNINSTALL_KEY}"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "InstallerLanguage"
+!define MUI_LANGDLL_ALWAYSSHOW
+!insertmacro MUI_RESERVEFILE_LANGDLL
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_RUN "$INSTDIR\shortcnt.exe"
@@ -38,6 +51,8 @@ VIAddVersionKey "LegalCopyright" "Shortcnt contributors"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Spanish"
 
+LangString InstallerCaption ${LANG_ENGLISH} "Shortcnt installer"
+LangString InstallerCaption ${LANG_SPANISH} "Instalador Shortcnt"
 LangString Unsupported ${LANG_ENGLISH} "Shortcnt requires Windows 11 x64."
 LangString Unsupported ${LANG_SPANISH} "Shortcnt requiere Windows 11 x64."
 LangString CloseApp ${LANG_ENGLISH} "Quit Shortcnt from the system tray and try again."
@@ -53,6 +68,72 @@ Function .onInit
         MessageBox MB_ICONSTOP|MB_OK "$(Unsupported)" /SD IDOK
         Abort
     ${EndIf}
+    SetRegView 64
+    ${Unless} ${Silent}
+        ReadRegStr $2 HKCU "${UNINSTALL_KEY}" "InstallerLanguage"
+        ${If} $2 != ${LANG_SPANISH}
+        ${AndIf} $2 != ${LANG_ENGLISH}
+            StrCpy $2 $LANGUAGE
+        ${EndIf}
+        StrCpy $0 "start"
+        StrCpy $1 "${APP_VERSION}"
+        ocaso::Page /NOUNLOAD
+        ; Release the plug-in once its message loop has stopped, including on cancel.
+        ${If} $0 == "0"
+        ${OrIf} $0 == "-1"
+            ocaso::Page
+        ${EndIf}
+        ${If} $0 == "0"
+            SetErrorLevel 1
+            Quit
+        ${ElseIf} $0 == ${LANG_SPANISH}
+        ${OrIf} $0 == ${LANG_ENGLISH}
+            StrCpy $LANGUAGE $0
+            StrCpy $OcasoActive "1"
+            StrCpy $SetupError "$(SetupFailed)"
+            ; Ocaso owns the visible window while NSIS runs its normal section.
+            SetSilent silent
+        ${Else}
+            ; Retain the standard wizard if the custom window cannot start.
+            !insertmacro MUI_LANGDLL_DISPLAY
+        ${EndIf}
+    ${EndUnless}
+FunctionEnd
+
+!macro Progress percent
+    ${If} $OcasoActive == "1"
+        StrCpy $0 "step"
+        StrCpy $1 "${percent}"
+        ocaso::Page /NOUNLOAD
+    ${EndIf}
+!macroend
+
+Function .onInstSuccess
+    ${If} $OcasoActive == "1"
+        StrCpy $0 "finish"
+        StrCpy $1 ""
+        StrCpy $2 $LANGUAGE
+        ocaso::Page
+        ${If} $2 != $LANGUAGE
+            WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallerLanguage" "$2"
+        ${EndIf}
+        ${If} $0 == "1"
+            Exec '"$INSTDIR\shortcnt.exe"'
+        ${EndIf}
+    ${EndIf}
+FunctionEnd
+
+Function .onInstFailed
+    ${If} $OcasoActive == "1"
+        StrCpy $0 "finish"
+        StrCpy $1 $SetupError
+        ocaso::Page
+    ${EndIf}
+FunctionEnd
+
+Function un.onInit
+    SetRegView 64
+    !insertmacro MUI_UNGETLANGUAGE
 FunctionEnd
 
 ; Match the per-session mutex held by src/windows/native.rs.
@@ -60,6 +141,7 @@ FunctionEnd
     System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\${app}.Launcher") p.r0'
     ${If} $0 != 0
         System::Call 'kernel32::CloseHandle(p r0)'
+        StrCpy $SetupError "$(${warning})"
         MessageBox MB_ICONSTOP|MB_OK "$(${warning})" /SD IDOK
         Abort
     ${EndIf}
@@ -68,13 +150,15 @@ FunctionEnd
 Section "Shortcnt"
     !insertmacro CheckClosed Shortcnt CloseApp
     !insertmacro CheckClosed Kuickey CloseLegacy
-    SetRegView 64
+    !insertmacro Progress 10
     SetOutPath "$INSTDIR"
     File "/oname=shortcnt.exe" "${APP_BINARY}"
     File "..\LICENSE"
+    !insertmacro Progress 65
     SetOutPath "$INSTDIR\papirus"
     File "..\assets\papirus\*"
     SetOutPath "$INSTDIR"
+    !insertmacro Progress 80
     ClearErrors
     WriteUninstaller "$INSTDIR\Uninstall.exe"
     CreateShortcut "$SMPROGRAMS\Shortcnt.lnk" "$INSTDIR\shortcnt.exe"
@@ -83,6 +167,9 @@ Section "Shortcnt"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\shortcnt.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+    ${If} $OcasoActive == "1"
+        WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallerLanguage" "$LANGUAGE"
+    ${EndIf}
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
     ${If} ${Errors}
@@ -90,6 +177,7 @@ Section "Shortcnt"
         Abort
     ${EndIf}
 
+    !insertmacro Progress 95
     ; Only replace a registered, default installation. Keep portable copies and user data.
     ReadRegStr $0 HKCU "${LEGACY_KEY}" "InstallLocation"
     ReadRegStr $1 HKCU "${LEGACY_KEY}" "UninstallString"
@@ -112,6 +200,7 @@ Section "Shortcnt"
         ClearErrors
         Delete "${LEGACY_DIR}\kuickey.exe"
         ${If} ${Errors}
+            StrCpy $SetupError "$(CloseLegacy)"
             MessageBox MB_ICONSTOP|MB_OK "$(CloseLegacy)" /SD IDOK
             Abort
         ${EndIf}
@@ -125,7 +214,6 @@ SectionEnd
 
 Section "Uninstall"
     !insertmacro CheckClosed Shortcnt CloseApp
-    SetRegView 64
     ClearErrors
     Delete "$INSTDIR\shortcnt.exe"
     ${If} ${Errors}

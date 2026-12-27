@@ -116,11 +116,21 @@ pub struct Profile {
 
 impl Profile {
     pub fn open(local_app_data: &Path) -> io::Result<Self> {
+        Self::open_with_language(local_app_data, || None)
+    }
+
+    pub fn open_with_language(
+        local_app_data: &Path,
+        initial_language: impl FnOnce() -> Option<Language>,
+    ) -> io::Result<Self> {
         let dir = data_dir(local_app_data)?;
         let file = dir.join("config.toml");
         let first_run = !file.try_exists()?;
-        let (config, broken_config) = load_or_backup::<Settings>(&file)?;
+        let (mut config, broken_config) = load_or_backup::<Settings>(&file)?;
         let (prefs, broken_prefs) = load_or_backup::<Preferences>(&dir.join("preferences.toml"))?;
+        if first_run && let Some(language) = initial_language() {
+            config.language = language;
+        }
         if first_run || broken_config {
             save(&file, &config)?;
         }
@@ -216,10 +226,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn installer_language_only_applies_to_a_new_profile() {
+        let base = std::env::temp_dir().join(format!("shortcnt-language-{}", std::process::id()));
+        let profile = Profile::open_with_language(&base, || Some(Language::Es)).unwrap();
+        assert_eq!(profile.config.language, Language::Es);
+        let reopened = Profile::open_with_language(&base, || Some(Language::En)).unwrap();
+        assert_eq!(reopened.config.language, Language::Es);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn malformed_profile_is_backed_up_and_recovers_once() {
         let base = std::env::temp_dir().join(format!("shortcnt-recovery-{}", std::process::id()));
         let profile = Profile::open(&base).unwrap();
         assert!(profile.first_run && !profile.recovered);
+        assert_eq!(profile.config.language, Language::System);
         let config = profile.dir.join("config.toml");
         fs::write(&config, "hotkey = [").unwrap();
         fs::write(profile.dir.join("preferences.toml"), "favorites = ['app']").unwrap();
@@ -264,7 +285,9 @@ mod tests {
         fs::write(old.join("preferences.toml"), "favorites = ['app']").unwrap();
         fs::write(old.join("timings.csv"), "old measurements").unwrap();
 
-        let dir = data_dir(&base).unwrap();
+        let profile = Profile::open_with_language(&base, || Some(Language::En)).unwrap();
+        assert_eq!(profile.config.language, Language::System);
+        let dir = profile.dir;
         assert_eq!(dir, base.join("Shortcnt"));
         assert!(
             load::<Settings>(&dir.join("config.toml"))

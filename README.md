@@ -1,7 +1,7 @@
 <h1>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/shortcnt-dark.svg">
-    <img src="assets/brand/shortcnt-light.svg" alt="Shortcnt" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/shortcnt-mono-dark.svg">
+    <img src="assets/brand/shortcnt-mono-light.svg" alt="Shortcnt" width="420">
   </picture>
 </h1>
 
@@ -13,7 +13,9 @@ A keyboard launcher for Windows 11 x64, built with Rust and GPUI. Search apps an
 
 Choose a Windows package under **Assets** in [GitHub Releases](https://github.com/nzvvr/kuickey/releases). Alpha builds are unsigned and intended for testing.
 
-- **Installer** — Run `shortcnt-windows-x64-setup.exe`. Setup installs Shortcnt for the current user in `%LOCALAPPDATA%\Programs\Shortcnt` and adds it to the Start menu. No administrator rights are needed.
+[Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may flag an unfamiliar download. Compare the SHA-256 hash of the downloaded file with its entry in the same release's `SHA256SUMS.txt`. This checks file integrity. Publisher verification requires a trusted digital signature. Stop installation if the hash differs or Defender reports a threat.
+
+- **Installer** — Run `shortcnt-windows-x64-setup.exe`, choose **English** or **Español** in the upper right and select **Install Shortcnt**. When setup finishes, select **Open Shortcnt** or use the Start menu. New profiles use the selected language. Setup installs in `%LOCALAPPDATA%\Programs\Shortcnt` for the current user without administrator rights.
 - **Portable ZIP** — Extract `shortcnt-windows-x64.zip` to a permanent location and run `shortcnt.exe`.
 
 **Upgrading from Kuickey?** Quit it from the tray first. The installer replaces the default installation and moves its login entry. For a portable copy, launch `shortcnt.exe` from the new ZIP. On first launch, Shortcnt copies your settings, favorites and pins from `%LOCALAPPDATA%\Kuickey` and leaves the originals there.
@@ -75,7 +77,14 @@ cargo test --locked --release --all-targets
 .\scripts\package.ps1
 ```
 
-The script writes `dist\shortcnt-windows-x64.zip`. To also build `dist\shortcnt-windows-x64-setup.exe`, install [NSIS](https://nsis.sourceforge.io/) 3.10 or later and run `.\scripts\package.ps1 -Installer`. The Windows workflow uploads the ZIP and the unsigned installer as separate artifacts. It checks silent installation, reinstallation and removal before uploading the installer. Updates are manual.
+The script writes `dist\shortcnt-windows-x64.zip`. To also build `dist\shortcnt-windows-x64-setup.exe`, install [NSIS](https://nsis.sourceforge.io/) 3.10 or later and the x86 and x64 MSVC build tools. The setup window runs inside the 32-bit NSIS process. The launcher targets x64.
+
+```powershell
+rustup target add i686-pc-windows-msvc
+.\scripts\package.ps1 -Installer
+```
+
+The Windows workflow checks installation, reinstallation and removal. It uploads the portable ZIP and unsigned setup EXE separately. Updates are manual.
 
 The core tests also run on Linux via `cargo test --locked`. See [performance checks](CONTRIBUTING.md#performance-checks) for synthetic benchmarks and the [validation guide](docs/guia.md#validación-en-windows) to measure the complete application on Windows.
 

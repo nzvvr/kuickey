@@ -1,6 +1,9 @@
 //! Windows Shell integration. All COM objects stay in the apartment that created them.
 use gpui::RenderImage;
-use shortcnt::search::{Applications, Target};
+use shortcnt::{
+    search::{Applications, Target},
+    settings::Language,
+};
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -244,6 +247,27 @@ pub fn reveal(path: &Path) -> bool {
         let result = SHOpenFolderAndSelectItems(item, None, 0);
         CoTaskMemFree(Some(item.cast()));
         result.is_ok()
+    }
+}
+
+pub fn installer_language() -> Option<Language> {
+    let key = CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Shortcnt")
+        .ok()?;
+    // Portable copies share the profile but don't inherit setup defaults.
+    let installed = PathBuf::from(key.get_string("InstallLocation").ok()?).join("shortcnt.exe");
+    let current = std::env::current_exe().ok()?;
+    if !current
+        .as_os_str()
+        .eq_ignore_ascii_case(installed.as_os_str())
+    {
+        return None;
+    }
+    // MUI stores the decimal IDs of the English and Spanish NSIS language files.
+    match key.get_string("InstallerLanguage").ok()?.as_str() {
+        "1033" => Some(Language::En),
+        "1034" => Some(Language::Es),
+        _ => None,
     }
 }
 

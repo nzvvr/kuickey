@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../assets/brand/shortcnt-dark.svg">
-  <img src="../assets/brand/shortcnt-light.svg" alt="Shortcnt" width="360">
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/brand/shortcnt-mono-dark.svg">
+  <img src="../assets/brand/shortcnt-mono-light.svg" alt="Shortcnt" width="360">
 </picture>
 
 # Guía para Windows 11 x64
@@ -9,7 +9,9 @@
 
 Descarga uno de los dos archivos de la sección **Assets** en [GitHub Releases](https://github.com/nzvvr/kuickey/releases). Las versiones alfa son de prueba y todavía no tienen firma digital.
 
-1. Ejecuta `shortcnt-windows-x64-setup.exe` y abre Shortcnt desde Inicio. Se instala en `%LOCALAPPDATA%\Programs\Shortcnt` para tu usuario sin pedir permisos de administrador. Si prefieres la versión portable, extrae `shortcnt-windows-x64.zip` en una carpeta estable y ejecuta `shortcnt.exe`.
+Si Windows muestra «Windows protegió su PC», [SmartScreen](https://learn.microsoft.com/es-es/windows/apps/package-and-deploy/smartscreen-reputation) puede estar avisando de que aún no reconoce al editor o al archivo. Para comprobar la descarga, compara el resultado de `Get-FileHash .\shortcnt-windows-x64-setup.exe -Algorithm SHA256` con la línea del instalador en `SHA256SUMS.txt` de esa misma versión. La coincidencia verifica la integridad del archivo respecto al listado. No acredita al editor. Si el valor difiere o Defender identifica una amenaza, detén la instalación.
+
+1. Ejecuta `shortcnt-windows-x64-setup.exe` y elige **Español** o **English** arriba a la derecha. Pulsa **Instalar Shortcnt**. Cuando termine, pulsa **Abrir Shortcnt** o ábrelo desde Inicio. La instalación se guarda en `%LOCALAPPDATA%\Programs\Shortcnt` sin pedir permisos de administrador. Los perfiles nuevos usan el idioma elegido. Los existentes conservan su preferencia. Si prefieres la versión portable, extrae `shortcnt-windows-x64.zip` en una carpeta estable y ejecuta `shortcnt.exe`.
 2. Elige el atajo en Configuración. Si Flow Launcher ya usa Alt + Espacio, puedes conservarlo durante las pruebas y asignar otra combinación a Shortcnt. Usa Ctrl o Alt y una letra, un número o Espacio. También puedes incluir Mayús.
 3. Baja hasta las carpetas sugeridas. Pulsa Enter sobre las que quieras incluir o elige **Añadir carpetas de búsqueda**. Todas están desactivadas al empezar. Las subcarpetas se incluyen automáticamente salvo enlaces y puntos de reanálisis.
 4. Pulsa Esc para ir a la búsqueda. Puedes volver a Configuración con Ctrl + coma o desde el icono de la bandeja. Los ajustes se guardan al cambiarlos.
@@ -52,7 +54,14 @@ Ambas versiones comparten los ajustes y favoritos en `%LOCALAPPDATA%\Shortcnt`. 
 
 ## Crear los paquetes desde el código fuente
 
-En Windows, instala Rust mediante rustup, las herramientas de C++ de Visual Studio y el SDK de Windows con `fxc.exe`. Rustup selecciona la versión del compilador indicada en `rust-toolchain.toml`. Para generar el instalador también necesitas [NSIS](https://nsis.sourceforge.io/) 3.10 o posterior. Desde la raíz del repositorio en Developer PowerShell, ejecuta `.\scripts\package.ps1 -Installer` para crear el ZIP y el instalador en `dist`. Si solo quieres el ZIP, omite `-Installer`.
+En Windows, instala Rust mediante rustup, las herramientas de C++ de Visual Studio y el SDK de Windows con `fxc.exe`. Rustup selecciona la versión del compilador indicada en `rust-toolchain.toml`. Para crear solo el ZIP, ejecuta `.\scripts\package.ps1` desde la raíz del repositorio en Developer PowerShell.
+
+Para generar ambos paquetes en `dist`, instala también [NSIS](https://nsis.sourceforge.io/) 3.10 o posterior y las herramientas de MSVC para x86 y x64. NSIS carga la ventana Ocaso en un proceso de 32 bits. Shortcnt sigue siendo una aplicación de 64 bits.
+
+```powershell
+rustup target add i686-pc-windows-msvc
+.\scripts\package.ps1 -Installer
+```
 
 ## Datos y solución de problemas
 
@@ -102,7 +111,8 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 
 ### Pruebas funcionales
 
-- Comprueba que el logo del panel se adapta al tema de Shortcnt y que el contorno del icono de la bandeja sigue el tema de Windows.
+- Instala Shortcnt en un perfil limpio y elige un idioma distinto al de Windows. Comprueba el título del asistente, el primer arranque y el desinstalador. Al actualizar, verifica que el selector recuerda tu elección y que cambiarla solo afecta al asistente y al desinstalador si ya tienes un perfil.
+- Comprueba que el logo del panel se ve blanco en el tema oscuro y negro en el claro. El icono de la bandeja debe seguir el tema de Windows. En ambos casos, la cara superior de la tecla debe tener el mismo color que el contorno.
 - Alterna entre un cálculo y una búsqueda con muchos resultados. Comprueba que el campo permanece fijo, que puedes desplazarte por la lista y que los clics en el espacio entre las tarjetas llegan a la ventana de atrás.
 - Si actualizas desde Kuickey, revisa el atajo, los favoritos, las carpetas y el inicio automático. Comprueba que solo aparece Shortcnt en Inicio después de actualizar la instalación predeterminada.
 - Abre una segunda instancia y comprueba que se reutiliza el mismo proceso. Prueba el atajo ocupado por otra aplicación y la recuperación desde la bandeja.
