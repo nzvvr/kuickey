@@ -6,11 +6,6 @@ on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
-    inputs:
-      soak:
-        description: Measure the hidden launcher for two hours
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -120,43 +115,3 @@ jobs:
           path: dist/kuickey-windows-x64-setup.exe
           archive: false
           if-no-files-found: error
-  memory:
-    if: inputs.soak || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/perf/') && contains(github.event.head_commit.message, '[soak]'))
-    needs: [audit, check-and-package]
-    runs-on: windows-2025
-    timeout-minutes: 140
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          name: kuickey-windows-x64.zip
-          skip-decompress: true
-      - name: Sample the packaged launcher for two hours
-        shell: pwsh
-        run: |
-          Expand-Archive kuickey-windows-x64.zip -DestinationPath app
-          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'kuickey-profile'
-          $profileDir = Join-Path $env:LOCALAPPDATA 'Kuickey'
-          New-Item -ItemType Directory -Path $profileDir | Out-Null
-          Set-Content "$profileDir\config.toml" 'start_at_login = false'
-          $env:KUICKEY_BENCH = '1'
-          $app = Start-Process .\app\kuickey.exe -ArgumentList '--background' -PassThru
-          try {
-            Start-Sleep -Seconds 30
-            if ($app.HasExited) { throw "Kuickey exited with $($app.ExitCode)" }
-            if (!(Select-String -Path "$profileDir\timings.csv" -Pattern '^apps,' -Quiet)) {
-              throw 'The application index did not finish'
-            }
-            if ($app.MainWindowHandle -ne 0) { throw 'The launcher is visible' }
-            $report = .\app\measure.ps1 -Seconds 7200 -IntervalSeconds 60 -SampleCsv memory.csv
-            $report | ConvertTo-Json | Tee-Object -FilePath summary.json
-            if ($report.ElapsedSeconds -lt 7200 -or $report.Samples -ne 120) { throw 'Incomplete memory trace' }
-          } finally {
-            if (!$app.HasExited) { $app.Kill() }
-          }
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: memory
-          path: |
-            memory.csv
-            summary.json

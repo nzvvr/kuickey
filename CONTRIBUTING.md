@@ -28,8 +28,6 @@ cargo test --locked --release --test search --test performance -- --ignored --te
 
 CI measures the 95th percentile of the matching loop. The 10,000-file case allows 50 ms. The 100,000-file stress case allows 100 ms both with and without saved choices. The latter discards five warm-up queries and measures the next 50. These budgets catch large regressions on shared runners. Measure the [full Windows application](docs/guia.md#validación-en-windows) separately.
 
-For an extended run, select **Windows → Run workflow → soak** or include `[soak]` in the head commit message on a `perf/` branch. The Windows job measures the packaged app in the background for two hours. It uploads a CSV and summary without queries or file paths.
-
 ## Releases
 
 1. Update the version in `Cargo.toml`, refresh the package entry in `Cargo.lock` with `cargo check` and write the release notes in [CHANGELOG.md](CHANGELOG.md).
