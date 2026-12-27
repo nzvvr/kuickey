@@ -17,7 +17,10 @@ try {
     }
     New-Item -ItemType Directory -Force -Path dist | Out-Null
     $zip = 'dist/shortcnt-windows-x64.zip'
-    $files = @($binary, 'LICENSE', 'README.md', 'docs', 'scripts/measure.ps1', 'assets/papirus')
+    $files = @(
+        $binary, 'LICENSE', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md',
+        'docs', 'scripts/measure.ps1', 'assets/papirus'
+    )
     Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
     # Keep relative logo links working when the docs are opened offline.
     $archive = [IO.Compression.ZipFile]::Open((Get-Item $zip).FullName, 'Update')
