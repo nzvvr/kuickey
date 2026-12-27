@@ -8,6 +8,7 @@ Shortcnt targets Windows 11 x64. Use the toolchain and Windows SDK described in 
 | --- | --- |
 | `src/calculator.rs`, `catalog.rs`, `search.rs` | Evaluate expressions, index files and rank results. Keep these modules independent of GPUI and Win32. |
 | `src/engine.rs`, `settings.rs` | Apply background search updates and manage local profiles. |
+| `src/launch.rs` | Track pending launches across focus changes and record successful choices. |
 | `src/windows/mod.rs`, `worker.rs` | Coordinate panel state, background indexing, queries and icon loading. Keep blocking work off the rendering path. |
 | `src/windows/interaction.rs`, `rows.rs`, `view.rs` | Handle keyboard input and settings, prepare localized rows and render the cards. |
 | `src/windows/native.rs`, `placement.rs`, `shell.rs` | Manage the window, taskbar position, hotkey, tray and Windows Shell actions. |

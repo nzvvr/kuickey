@@ -2,6 +2,11 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
+## Unreleased
+
+- Moved Windows shell actions off the UI thread. The hotkey listener retries when the window is busy, and a late launch result leaves a new search open.
+- Added a local `last-panic.log` for Rust failures. It excludes query text, personal paths and command lines.
+
 ## 0.1.0-alpha.3
 
 - Renamed Kuickey to Shortcnt across the launcher, Windows installer and portable package. Existing users keep their hotkey, indexed folders, favorites and pinned results.

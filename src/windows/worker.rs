@@ -1,4 +1,5 @@
 use super::{Event, papirus, shell};
+use crate::launch::Launch;
 use notify::{EventKind, RecursiveMode, Watcher, event::ModifyKind};
 use shortcnt::{catalog::FileCatalog, engine::Engine, search::SearchResult};
 use std::{
@@ -20,6 +21,7 @@ pub enum Index {
 }
 
 pub struct Worker {
+    ui: async_channel::Sender<Event>,
     pub search: mpsc::Sender<Request>,
     pub index: mpsc::Sender<Index>,
     pub icons: async_channel::Sender<Vec<SearchResult>>,
@@ -27,6 +29,13 @@ pub struct Worker {
 }
 
 impl Worker {
+    pub fn launch(&self, launch: Launch) -> std::io::Result<()> {
+        let ui = self.ui.clone();
+        launch.dispatch(shell::execute, move |launch, ok| {
+            let _ = ui.try_send(Event::ShellFinished(launch, ok));
+        })
+    }
+
     /// Forget revoked paths immediately, even if a scan is still running.
     pub fn folders(&self, roots: Vec<PathBuf>) {
         let generation = self.generation.get() + 1;
@@ -41,6 +50,7 @@ impl Worker {
         // Only the latest visible range needs icons.
         let (icons, images) = async_channel::bounded::<Vec<SearchResult>>(1);
         let worker = Self {
+            ui: ui.clone(),
             search: search.clone(),
             index: index.clone(),
             icons,

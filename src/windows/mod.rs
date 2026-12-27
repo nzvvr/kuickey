@@ -8,6 +8,7 @@ mod shell;
 mod view;
 mod worker;
 
+use crate::launch::{Launch, Launches};
 use gpui::{prelude::*, *};
 use gpui_base::{
     Root,
@@ -18,7 +19,13 @@ use shortcnt::{
     search::{Action, SearchResult, Target},
     settings::{self, Language, Preferences, Profile, Settings, Theme, fingerprint},
 };
-use std::{collections::VecDeque, fs, path::PathBuf, sync::Arc, time::Instant};
+use std::{
+    collections::VecDeque,
+    fs,
+    path::PathBuf,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use windows::Win32::{Foundation::HWND, Globalization::GetUserDefaultUILanguage};
 use worker::{Index, Query, Request, Worker};
 
@@ -32,6 +39,7 @@ enum Event {
     Quit,
     Refresh,
     WatchError,
+    ShellFinished(Launch, bool),
     Results(u64, Vec<SearchResult>),
     Icon(Target, Option<Arc<gpui::RenderImage>>),
 }
@@ -50,6 +58,7 @@ pub fn run() {
         Ok(profile) => profile,
         Err(e) => return native::error(&format!("Could not open the Shortcnt profile. {e}")),
     };
+    install_panic_log(profile.dir.join("last-panic.log"));
     gpui_platform::application().run(move |cx| {
         gpui_base::init(cx);
         let options = WindowOptions {
@@ -91,6 +100,38 @@ pub fn run() {
     });
 }
 
+// The Windows subsystem has no console. Keep a single local diagnostic,
+// omitting panic payloads, paths, search terms and command lines.
+fn install_panic_log(path: PathBuf) {
+    use std::{panic, thread, time::SystemTime};
+    let previous = panic::take_hook();
+    let main_thread = thread::current().id();
+    panic::set_hook(Box::new(move |info| {
+        let time = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let thread = if thread::current().id() == main_thread {
+            "ui"
+        } else {
+            "worker"
+        };
+        let location = info
+            .location()
+            .map(|loc| {
+                let file = loc.file().rsplit(['/', '\\']).next().unwrap_or("unknown");
+                format!("{file}:{}:{}", loc.line(), loc.column())
+            })
+            .unwrap_or_default();
+        let version = env!("CARGO_PKG_VERSION");
+        let _ = fs::write(
+            &path,
+            format!("shortcnt={version} unix={time} thread={thread} source={location}\n"),
+        );
+        previous(info);
+    }));
+}
+
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Mode {
     Search,
@@ -99,6 +140,7 @@ enum Mode {
     Capture,
 }
 struct Panel {
+    _events: Task<()>,
     native: native::Native,
     dir: PathBuf,
     config: Settings,
@@ -122,6 +164,7 @@ struct Panel {
     status: Option<String>,
     pending: Option<Instant>,
     enter_when_ready: bool,
+    launches: Launches,
 }
 
 impl Panel {
@@ -179,18 +222,29 @@ impl Panel {
         .detach();
         cx.observe_window_appearance(window, |this, window, cx| this.appearance(window, cx))
             .detach();
-        cx.spawn_in(window, async move |weak, cx| {
+        let events = cx.spawn_in(window, async move |weak, cx| {
             while let Ok(event) = rx.recv().await {
-                if cx
-                    .update(|window, cx| weak.update(cx, |this, cx| this.event(event, window, cx)))
+                // A nested Win32 message loop can temporarily find GPUI
+                // borrowed. Keep the event and the hotkey listener alive.
+                let mut pending = Some(event);
+                while cx
+                    .update(|window, cx| {
+                        weak.update(cx, |panel, cx| {
+                            if let Some(event) = pending.take() {
+                                panel.event(event, window, cx);
+                            }
+                        })
+                    })
                     .is_err()
                 {
-                    break;
+                    cx.background_executor()
+                        .timer(Duration::from_millis(10))
+                        .await;
                 }
             }
-        })
-        .detach();
+        });
         let mut this = Self {
+            _events: events,
             native,
             dir,
             worker,
@@ -214,6 +268,7 @@ impl Panel {
             status: None,
             pending: None,
             enter_when_ready: false,
+            launches: Launches::default(),
         };
         this.appearance(window, cx);
         if recovered {
@@ -299,6 +354,18 @@ impl Panel {
             Event::Toggle(t) if !self.visible => self.show(false, t, window, cx),
             Event::Toggle(_) | Event::Hide => self.hide(window, cx),
             Event::Quit => cx.quit(),
+            Event::ShellFinished(launch, ok) => {
+                if ok && launch.record_success(&mut self.prefs) {
+                    self.save_preferences();
+                }
+                if self.launches.finish(&launch) {
+                    if ok {
+                        self.hide(window, cx);
+                    } else {
+                        self.open_error(cx);
+                    }
+                }
+            }
             Event::Refresh => {
                 let _ = self.worker.index.send(Index::Refresh);
             }
@@ -419,6 +486,7 @@ impl Panel {
         self.status = None;
         self.pending = None;
         self.enter_when_ready = false;
+        self.launches.dismiss();
         self.query.clear();
         self.hits.clear();
         let _ = self.worker.search.send(Request::Query(None));
@@ -434,6 +502,7 @@ impl Panel {
             return;
         }
         self.mode = mode;
+        self.launches.dismiss();
         self.cursor = 0;
         self.scroll = ScrollHandle::new();
         if mode == Mode::Search {
@@ -453,6 +522,7 @@ impl Panel {
         self.selected = 0;
         self.pending = Some(Instant::now());
         self.enter_when_ready = false;
+        self.launches.dismiss();
         self.scroll.set_offset(point(px(0.), px(0.)));
         let _ = self.worker.search.send(Request::Query(Some(Query {
             seq: self.seq,
@@ -490,14 +560,14 @@ impl Panel {
             hit.primary_action()
         };
         let target = &hit.target;
-        let ok = match action {
-            Action::Open | Action::Elevate => {
-                let ok = shell::launch(self.native.hwnd, target, action == Action::Elevate);
-                if ok {
-                    Arc::make_mut(&mut self.prefs).opened(&target.id(), &self.query);
-                    self.save_preferences();
+        match action {
+            Action::Open | Action::Elevate | Action::Reveal => {
+                if let Some(launch) = self.launches.begin(target, action, &self.query)
+                    && self.worker.launch(launch).is_err()
+                {
+                    self.launches.dismiss();
+                    self.open_error(cx);
                 }
-                ok
             }
             Action::CopyValue | Action::CopyPath => {
                 let text = match target {
@@ -508,9 +578,8 @@ impl Panel {
                     Target::Packaged(_) => return,
                 };
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
-                true
+                self.hide(window, cx);
             }
-            Action::Reveal => target.path().is_some_and(shell::reveal),
             Action::Favorite | Action::Pin => {
                 let id = target.id();
                 let query_id = fingerprint(&self.query);
@@ -526,19 +595,16 @@ impl Panel {
                 }
                 self.save_preferences();
                 self.switch(Mode::Search, window, cx);
-                return;
             }
-        };
-        if ok {
-            self.hide(window, cx)
-        } else {
-            self.note(
-                "Could not open the selection.",
-                "No se pudo abrir la selección.",
-            );
-            let _ = self.worker.index.send(Index::Refresh);
-            cx.notify();
         }
+    }
+    fn open_error(&mut self, cx: &mut Context<Self>) {
+        self.note(
+            "Could not open the selection.",
+            "No se pudo abrir la selección.",
+        );
+        let _ = self.worker.index.send(Index::Refresh);
+        cx.notify();
     }
 }
 

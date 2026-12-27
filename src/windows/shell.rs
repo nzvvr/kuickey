@@ -1,7 +1,7 @@
 //! Windows Shell integration. All COM objects stay in the apartment that created them.
 use gpui::RenderImage;
 use shortcnt::{
-    search::{Applications, Target},
+    search::{Action, Applications, Target},
     settings::Language,
 };
 use std::{
@@ -14,7 +14,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{HWND, SIZE},
+        Foundation::SIZE,
         Graphics::Gdi::*,
         System::{Com::*, Environment::ExpandEnvironmentStringsW},
         UI::{Shell::*, WindowsAndMessaging::SW_SHOWNORMAL},
@@ -214,7 +214,18 @@ fn shell_name(target: &Target) -> Option<HSTRING> {
     }
 }
 
-pub fn launch(owner: HWND, target: &Target, elevated: bool) -> bool {
+// Called on a dedicated thread. Shell handlers can pump messages while
+// handing a launch off to an existing process, including for .lnk files.
+pub fn execute(target: &Target, action: Action) -> bool {
+    let Ok(_com) = Apartment::init() else {
+        return false;
+    };
+    let verb = match action {
+        Action::Open => w!("open"),
+        Action::Elevate => w!("runas"),
+        Action::Reveal => return target.path().is_some_and(reveal),
+        _ => return false,
+    };
     if let Target::Packaged(id) = target {
         unsafe {
             let manager: windows::core::Result<IApplicationActivationManager> = CoCreateInstance(
@@ -234,11 +245,20 @@ pub fn launch(owner: HWND, target: &Target, elevated: bool) -> bool {
     let Some(name) = shell_name(target) else {
         return false;
     };
-    let verb = if elevated { w!("runas") } else { w!("open") };
-    unsafe { ShellExecuteW(Some(owner), verb, &name, None, None, SW_SHOWNORMAL).0 as isize > 32 }
+    // This thread has no message loop. Finish the shell handoff before it
+    // exits, without waiting for the target app to exit or requiring a PID.
+    let mut request = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+        lpVerb: verb,
+        lpFile: windows::core::PCWSTR(name.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut request).is_ok() }
 }
 
-pub fn reveal(path: &Path) -> bool {
+fn reveal(path: &Path) -> bool {
     unsafe {
         let mut item = std::ptr::null_mut();
         if SHParseDisplayName(&HSTRING::from(path.as_os_str()), None, &mut item, 0, None).is_err() {
@@ -361,6 +381,59 @@ unsafe fn read_bitmap(bitmap: HBITMAP) -> Option<Arc<RenderImage>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shell_recovers_from_a_missing_shortcut_and_opens_a_running_program() {
+        use crate::launch::Launches;
+        use std::{
+            process::{Command, Stdio},
+            sync::mpsc,
+            time::Duration,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+        let _com = Apartment::init().unwrap();
+        let dir = std::env::temp_dir().join(format!("shortcnt-launch-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("Test client.lnk");
+        let target = Target::Program(path.clone());
+        assert!(!execute(&target, Action::Open));
+
+        // Keep one instance alive on a pipe. The shortcut starts the same
+        // executable with its own arguments and immediately exits.
+        let exe = folder(&FOLDERID_System).unwrap().join("cmd.exe");
+        unsafe {
+            let link: IShellLinkW =
+                CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).unwrap();
+            link.SetPath(&HSTRING::from(exe.as_os_str())).unwrap();
+            link.SetArguments(w!("/d /c exit 0")).unwrap();
+            link.SetShowCmd(SW_HIDE).unwrap();
+            let file: IPersistFile = link.cast().unwrap();
+            file.Save(&HSTRING::from(path.as_os_str()), true).unwrap();
+        }
+        let mut running = Command::new(exe)
+            .args(["/d", "/q"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let (tx, rx) = mpsc::channel();
+        let launch = Launches::default()
+            .begin(&target, Action::Open, "test")
+            .unwrap();
+        launch
+            .dispatch(execute, move |_, ok| tx.send(ok).unwrap())
+            .unwrap();
+        let opened = rx.recv_timeout(Duration::from_secs(10));
+        let still_running = running.try_wait().unwrap().is_none();
+        // wait() closes the stdin pipe and allows the first cmd.exe to exit.
+        running.wait().unwrap();
+        fs::remove_file(path).unwrap();
+        fs::remove_dir(dir).unwrap();
+        assert!(opened.unwrap());
+        assert!(still_running);
+    }
+
     #[test]
     fn shortcuts_deduplicate_against_the_executable_but_keep_arguments() {
         let _com = Apartment::init().unwrap();

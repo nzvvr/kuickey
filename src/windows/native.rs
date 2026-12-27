@@ -78,7 +78,7 @@ pub fn error(text: &str) {
 }
 
 pub struct Native {
-    pub hwnd: HWND,
+    hwnd: HWND,
     key: Option<(Hotkey, i32)>,
     shape: RefCell<(Vec<Bounds<Pixels>>, f32)>,
 }
