@@ -31,7 +31,7 @@ impl Target {
         match self {
             Self::Packaged(s) => fingerprint(&format!("app:{s}")),
             Self::Calculation(_) => String::new(),
-            _ => fingerprint(&self.path().unwrap().to_string_lossy()),
+            Self::Program(p) | Self::File(p) | Self::Folder(p) => fingerprint(&p.to_string_lossy()),
         }
     }
 }
@@ -54,12 +54,21 @@ pub struct SearchResult {
     pub score: u32,
 }
 impl SearchResult {
+    /// The default action used by Enter and the footer hint.
+    pub fn primary_action(&self) -> Action {
+        match self.target {
+            Target::Calculation(_) => Action::CopyValue,
+            _ => Action::Open,
+        }
+    }
+
     pub fn actions(&self, query: &str) -> Vec<Action> {
         use Action::*;
-        if matches!(self.target, Target::Calculation(_)) {
-            return vec![CopyValue];
+        let primary = self.primary_action();
+        let mut actions = vec![primary];
+        if primary == CopyValue {
+            return actions;
         }
-        let mut actions = vec![Open];
         if self.target.is_app() {
             actions.push(Favorite);
         }
@@ -287,6 +296,17 @@ mod tests {
         assert!(hits[0].target.is_app());
         assert!(hits.iter().any(|r| matches!(r.target, Target::File(_))));
     }
+    #[test]
+    fn packaged_apps_offer_no_file_actions() {
+        let hits = results("vsc", &Preferences::default());
+        let app = &hits[0];
+        assert_eq!(app.primary_action(), Action::Open);
+        assert_eq!(
+            app.actions("vsc"),
+            [Action::Open, Action::Favorite, Action::Pin]
+        );
+    }
+
     #[test]
     fn learns_selections_and_prioritizes_pins() {
         let mut p = Preferences::default();

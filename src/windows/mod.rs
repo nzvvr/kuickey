@@ -1,7 +1,9 @@
 mod hairline;
+mod interaction;
 mod native;
 mod papirus;
 mod placement;
+mod rows;
 mod shell;
 mod view;
 mod worker;
@@ -476,36 +478,42 @@ impl Panel {
             self.enter_when_ready = true;
             return;
         }
-        let index = if self.mode == Mode::Actions {
-            self.cursor
-        } else {
-            0
-        };
-        let Some(&action) = self.actions().get(index) else {
+        let Some(hit) = self.hits.get(self.selected) else {
             return;
         };
-        let target = self.hits[self.selected].target.clone();
-        let id = target.id();
-        let query_id = fingerprint(&self.query);
+        let action = if self.mode == Mode::Actions {
+            let Some(&action) = hit.actions(&self.query).get(self.cursor) else {
+                return;
+            };
+            action
+        } else {
+            hit.primary_action()
+        };
+        let target = &hit.target;
         let ok = match action {
             Action::Open | Action::Elevate => {
-                let ok = shell::launch(self.native.hwnd, &target, action == Action::Elevate);
+                let ok = shell::launch(self.native.hwnd, target, action == Action::Elevate);
                 if ok {
-                    Arc::make_mut(&mut self.prefs).opened(&id, &self.query);
+                    Arc::make_mut(&mut self.prefs).opened(&target.id(), &self.query);
                     self.save_preferences();
                 }
                 ok
             }
             Action::CopyValue | Action::CopyPath => {
-                let text = match &target {
+                let text = match target {
                     Target::Calculation(value) => value.clone(),
-                    _ => target.path().unwrap().to_string_lossy().into_owned(),
+                    Target::Program(p) | Target::File(p) | Target::Folder(p) => {
+                        p.to_string_lossy().into_owned()
+                    }
+                    Target::Packaged(_) => return,
                 };
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 true
             }
-            Action::Reveal => shell::reveal(target.path().unwrap()),
+            Action::Reveal => target.path().is_some_and(shell::reveal),
             Action::Favorite | Action::Pin => {
+                let id = target.id();
+                let query_id = fingerprint(&self.query);
                 let prefs = Arc::make_mut(&mut self.prefs);
                 if action == Action::Favorite {
                     if !prefs.favorites.remove(&id) {

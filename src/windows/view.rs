@@ -1,5 +1,7 @@
 use super::hairline::{Icon, favorite_badge};
-use super::*;
+use super::{Mode, Panel, placement, rows::Row};
+use gpui::{prelude::*, *};
+use std::sync::Arc;
 
 fn logo(dark: bool) -> Arc<Image> {
     use std::sync::LazyLock;
@@ -16,243 +18,6 @@ fn logo(dark: bool) -> Arc<Image> {
         ))
     });
     if dark { DARK.clone() } else { LIGHT.clone() }
-}
-
-#[derive(Clone)]
-enum Setting {
-    Hotkey,
-    Theme,
-    Language,
-    Startup,
-    Clear,
-    Add,
-    Folder(PathBuf),
-}
-
-impl Panel {
-    fn options(&self) -> Vec<Setting> {
-        let mut rows = vec![
-            Setting::Hotkey,
-            Setting::Theme,
-            Setting::Language,
-            Setting::Startup,
-            Setting::Clear,
-            Setting::Add,
-        ];
-        rows.extend(
-            self.suggestions
-                .iter()
-                .chain(
-                    self.config
-                        .folders
-                        .iter()
-                        .filter(|p| !self.suggestions.contains(p)),
-                )
-                .cloned()
-                .map(Setting::Folder),
-        );
-        rows
-    }
-
-    fn apply(&mut self, next: Settings, window: &mut Window, cx: &mut Context<Self>) {
-        let key_changed = next.hotkey != self.config.hotkey;
-        if key_changed && !self.native.register(&next.hotkey) {
-            self.hotkey_error();
-            cx.notify();
-            return;
-        }
-        let startup = next.start_at_login != self.config.start_at_login;
-        if startup && shell::set_startup(next.start_at_login).is_err() {
-            self.write_error();
-            cx.notify();
-            return;
-        }
-        if settings::save(&self.dir.join("config.toml"), &next).is_err() {
-            if key_changed {
-                self.native.register(&self.config.hotkey);
-            }
-            if startup {
-                let _ = shell::set_startup(self.config.start_at_login);
-            }
-            self.write_error();
-            cx.notify();
-            return;
-        }
-        if self.config.folders != next.folders {
-            self.worker.folders(next.folders.clone());
-        }
-        self.config = next;
-        self.cursor = self.cursor.min(self.options().len() - 1);
-        self.status = None;
-        self.appearance(window, cx);
-    }
-
-    fn setting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let mut next = self.config.clone();
-        let Some(option) = self.options().get(self.cursor).cloned() else {
-            return;
-        };
-        match option {
-            Setting::Hotkey => {
-                self.mode = Mode::Capture;
-                self.status = None;
-                cx.notify();
-                return;
-            }
-            Setting::Theme => {
-                next.theme = match next.theme {
-                    Theme::System => Theme::Dark,
-                    Theme::Dark => Theme::Light,
-                    Theme::Light => Theme::System,
-                }
-            }
-            Setting::Language => {
-                next.language = match next.language {
-                    Language::System => Language::Es,
-                    Language::Es => Language::En,
-                    Language::En => Language::System,
-                }
-            }
-            Setting::Startup => next.start_at_login = !next.start_at_login,
-            Setting::Clear => {
-                Arc::make_mut(&mut self.prefs).clear_learning();
-                self.note(
-                    "Learned preferences cleared",
-                    "Preferencias aprendidas eliminadas",
-                );
-                self.save_preferences();
-                cx.notify();
-                return;
-            }
-            Setting::Folder(path) => {
-                if next.folders.contains(&path) {
-                    next.folders.retain(|p| p != &path);
-                } else {
-                    next.folders.push(path);
-                }
-            }
-            Setting::Add => {
-                self.choosing = true;
-                let prompt = cx.prompt_for_paths(PathPromptOptions {
-                    files: false,
-                    directories: true,
-                    multiple: true,
-                    prompt: None,
-                });
-                cx.spawn_in(window, async move |weak, cx| {
-                    let result = prompt.await;
-                    let _ = weak.update_in(cx, |panel, window, cx| {
-                        panel.choosing = false;
-                        if let Ok(Ok(Some(paths))) = result {
-                            for path in paths {
-                                if !next.folders.contains(&path) {
-                                    next.folders.push(path);
-                                }
-                            }
-                            panel.apply(next, window, cx);
-                        }
-                        panel.focus.focus(window, cx);
-                    });
-                })
-                .detach();
-                return;
-            }
-        }
-        self.apply(next, window, cx);
-    }
-
-    fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.status = None;
-        match self.mode {
-            Mode::Search => self.hide(window, cx),
-            Mode::Capture => self.switch(Mode::Settings, window, cx),
-            Mode::Actions | Mode::Settings => self.switch(Mode::Search, window, cx),
-        }
-    }
-    pub(super) fn key(
-        &mut self,
-        event: &KeystrokeEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let key = event.keystroke.key.as_str();
-        let mods = event.keystroke.modifiers;
-        let ctrl = mods.control;
-        if key == "escape" {
-            self.back(window, cx);
-        } else if self.mode == Mode::Capture {
-            let Some(key) = shortcut(key, mods) else {
-                self.hotkey_error();
-                cx.notify();
-                return;
-            };
-            self.mode = Mode::Settings;
-            self.apply(
-                Settings {
-                    hotkey: key,
-                    ..self.config.clone()
-                },
-                window,
-                cx,
-            );
-        } else if ctrl && key == "," {
-            self.switch(Mode::Settings, window, cx);
-        } else if ctrl && key == "k" && !self.hits.is_empty() && self.mode == Mode::Search {
-            self.switch(Mode::Actions, window, cx);
-        } else if matches!(key, "up" | "down" | "tab") {
-            let len = match self.mode {
-                Mode::Search => self.hits.len(),
-                Mode::Actions => self.actions().len(),
-                _ => self.options().len(),
-            };
-            if len != 0 {
-                let cursor = if self.mode == Mode::Search {
-                    &mut self.selected
-                } else {
-                    &mut self.cursor
-                };
-                if key == "up" || (key == "tab" && mods.shift) {
-                    *cursor = (*cursor + len - 1) % len;
-                } else {
-                    *cursor = (*cursor + 1) % len;
-                }
-                self.scroll.scroll_to_item(*cursor);
-                if self.mode == Mode::Search {
-                    self.load_icons();
-                }
-                cx.notify();
-            }
-        } else if key == "enter" {
-            if self.mode == Mode::Settings {
-                self.setting(window, cx)
-            } else {
-                self.execute(window, cx)
-            }
-        } else {
-            return;
-        }
-        window.prevent_default();
-        cx.stop_propagation();
-    }
-}
-
-fn shortcut(key: &str, m: Modifiers) -> Option<String> {
-    let mut text = String::new();
-    if m.control {
-        text.push_str("Ctrl+");
-    }
-    if m.alt {
-        text.push_str("Alt+");
-    }
-    if m.shift {
-        text.push_str("Shift+");
-    }
-    if key == "space" || key == " " {
-        text.push_str("Space");
-    } else {
-        text.push_str(&key.to_ascii_uppercase());
-    }
-    settings::Hotkey::parse(&text).map(|_| text)
 }
 
 #[derive(Clone, Copy)]
@@ -304,201 +69,6 @@ fn badge(label: &'static str, p: Palette) -> Div {
         .text_size(px(11.))
         .text_color(rgb(p.muted))
         .child(label)
-}
-
-struct Row {
-    icon: Icon,
-    favorite: bool,
-    label: String,
-    description: String,
-    trailing: String,
-    image: Option<Arc<RenderImage>>,
-}
-
-impl Panel {
-    fn setting_row(&self, item: Setting) -> Row {
-        let system = self.tr("System", "Sistema");
-        let yes = self.tr("On", "Sí");
-        let no = self.tr("Off", "No");
-        let (icon, label, detail) = match item {
-            Setting::Hotkey => (
-                Icon::KEYBOARD,
-                self.tr("Global shortcut", "Atajo global").into(),
-                if self.mode == Mode::Capture {
-                    self.tr("Press Ctrl or Alt + key…", "Pulsa Ctrl o Alt + tecla…")
-                } else {
-                    &self.config.hotkey
-                },
-            ),
-            Setting::Theme => (
-                Icon::APPEARANCE,
-                self.tr("Appearance", "Apariencia").into(),
-                match self.config.theme {
-                    Theme::System => system,
-                    Theme::Dark => self.tr("Dark", "Oscuro"),
-                    Theme::Light => self.tr("Light", "Claro"),
-                },
-            ),
-            Setting::Language => (
-                Icon::LANGUAGE,
-                self.tr("Language", "Idioma").into(),
-                match self.config.language {
-                    Language::System => system,
-                    Language::En => "English",
-                    Language::Es => "Español",
-                },
-            ),
-            Setting::Startup => (
-                Icon::STARTUP,
-                self.tr("Start with Windows", "Iniciar con Windows").into(),
-                if self.config.start_at_login { yes } else { no },
-            ),
-            Setting::Clear => (
-                Icon::TRASH,
-                self.tr(
-                    "Clear learned preferences",
-                    "Borrar preferencias aprendidas",
-                )
-                .into(),
-                self.tr(
-                    "Keep favorites and pins",
-                    "Conservar favoritos y fijaciones",
-                ),
-            ),
-            Setting::Add => (
-                Icon::ADD_FOLDER,
-                self.tr("Add search folders", "Añadir carpetas de búsqueda")
-                    .into(),
-                self.tr("Choose…", "Elegir…"),
-            ),
-            Setting::Folder(path) => (
-                Icon::FOLDER,
-                path.display().to_string(),
-                if self.config.folders.contains(&path) {
-                    yes
-                } else {
-                    no
-                },
-            ),
-        };
-        Row {
-            icon,
-            favorite: false,
-            label,
-            description: String::new(),
-            trailing: detail.to_string(),
-            image: None,
-        }
-    }
-
-    fn action_name(&self, action: Action) -> (Icon, &'static str) {
-        let hit = &self.hits[self.selected];
-        match action {
-            Action::Open => (Icon::OPEN, self.tr("Open", "Abrir")),
-            Action::CopyValue => (Icon::COPY, self.tr("Copy result", "Copiar resultado")),
-            Action::CopyPath => (Icon::COPY, self.tr("Copy path", "Copiar ruta")),
-            Action::Reveal => (
-                Icon::FOLDER,
-                self.tr("Open file location", "Abrir ubicación"),
-            ),
-            Action::Elevate => (
-                Icon::SHIELD,
-                self.tr("Run as administrator", "Ejecutar como administrador"),
-            ),
-            Action::Favorite => {
-                if self.prefs.favorites.contains(&hit.target.id()) {
-                    (
-                        Icon::STAR,
-                        self.tr("Remove from favorites", "Quitar de favoritos"),
-                    )
-                } else {
-                    (
-                        Icon::STAR,
-                        self.tr("Add to favorites", "Añadir a favoritos"),
-                    )
-                }
-            }
-            Action::Pin => {
-                if self.prefs.pins.get(&fingerprint(&self.query)) == Some(&hit.target.id()) {
-                    (
-                        Icon::PIN,
-                        self.tr("Unpin for this query", "Desfijar para esta búsqueda"),
-                    )
-                } else {
-                    (
-                        Icon::PIN,
-                        self.tr("Pin for this query", "Fijar para esta búsqueda"),
-                    )
-                }
-            }
-        }
-    }
-
-    fn rows(&self) -> Vec<Row> {
-        match self.mode {
-            Mode::Settings | Mode::Capture => self
-                .options()
-                .into_iter()
-                .map(|item| self.setting_row(item))
-                .collect(),
-            Mode::Actions => self
-                .actions()
-                .into_iter()
-                .map(|action| {
-                    let (icon, label) = self.action_name(action);
-                    Row {
-                        icon,
-                        favorite: false,
-                        label: label.into(),
-                        description: String::new(),
-                        trailing: String::new(),
-                        image: None,
-                    }
-                })
-                .collect(),
-            Mode::Search => self
-                .hits
-                .iter()
-                .map(|hit| {
-                    let (icon, kind) = match hit.target {
-                        Target::File(_) => (Icon::FILE, self.tr("File", "Archivo")),
-                        Target::Folder(_) => (Icon::FOLDER, self.tr("Folder", "Carpeta")),
-                        Target::Calculation(_) => {
-                            (Icon::CALCULATOR, self.tr("Calculator", "Calculadora"))
-                        }
-                        _ => (Icon::APP, self.tr("Application", "Aplicación")),
-                    };
-                    let description = match &hit.target {
-                        Target::Calculation(_) => self.query.clone(),
-                        Target::File(path) | Target::Folder(path) => path
-                            .parent()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default(),
-                        _ => String::new(),
-                    };
-                    let id = hit.target.id();
-                    let mut trailing = String::new();
-                    if self.prefs.pins.get(&fingerprint(&self.query)) == Some(&id) {
-                        trailing.push_str(self.tr("Pinned  ·  ", "Fijado  ·  "));
-                    }
-                    trailing.push_str(kind);
-                    let image = self
-                        .icons
-                        .iter()
-                        .find(|(key, _)| *key == hit.target)
-                        .and_then(|(_, image)| image.clone());
-                    Row {
-                        icon,
-                        favorite: self.prefs.favorites.contains(&id),
-                        label: hit.title.clone(),
-                        description,
-                        trailing,
-                        image,
-                    }
-                })
-                .collect(),
-        }
-    }
 }
 
 fn surface(p: Palette) -> Div {
@@ -660,99 +230,114 @@ impl Panel {
             );
         }
         for (i, row) in rows.into_iter().enumerate() {
-            let selected = index == i;
-            let tint = if selected { p.accent } else { p.muted };
-            let graphic = if let Some(image) = row.image {
-                img(image).size(px(26.)).into_any_element()
-            } else {
-                row.icon.render(tint, selected).into_any_element()
-            };
-            let entry = div()
-                .id(("item", i))
-                .h(px(placement::ROW_HEIGHT as f32))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(11.))
-                .rounded(px(10.))
-                .px(px(12.))
-                .cursor_pointer()
-                .when(selected, |d| d.bg(rgb(p.selected)))
-                .when(!selected, |d| d.hover(move |s| s.bg(rgb(p.hover))))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .w(px(29.))
-                        .flex_none()
-                        .child(graphic),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
+            list = list.child(self.entry(i, row, index == i, p, cx));
+        }
+        surface(p)
+            .flex_col()
+            .min_h_0()
+            .child(section)
+            .child(list)
+            .child(self.footer(p, cx))
+    }
+
+    fn entry(
+        &self,
+        i: usize,
+        row: Row,
+        selected: bool,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let tint = if selected { p.accent } else { p.muted };
+        let graphic = if let Some(image) = row.image {
+            img(image).size(px(26.)).into_any_element()
+        } else {
+            row.icon.render(tint, selected).into_any_element()
+        };
+        div()
+            .id(("item", i))
+            .h(px(placement::ROW_HEIGHT as f32))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(11.))
+            .rounded(px(10.))
+            .px(px(12.))
+            .cursor_pointer()
+            .when(selected, |d| d.bg(rgb(p.selected)))
+            .when(!selected, |d| d.hover(move |s| s.bg(rgb(p.hover))))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(29.))
+                    .flex_none()
+                    .child(graphic),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(px(14.))
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(row.label),
+                    )
+                    .when(!row.description.is_empty(), |d| {
+                        d.child(
                             div()
                                 .truncate()
-                                .text_size(px(14.))
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(row.label),
+                                .text_size(px(11.))
+                                .text_color(rgb(p.muted))
+                                .child(row.description),
                         )
-                        .when(!row.description.is_empty(), |d| {
-                            d.child(
-                                div()
-                                    .truncate()
-                                    .text_size(px(11.))
-                                    .text_color(rgb(p.muted))
-                                    .child(row.description),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .gap(px(5.))
-                        .when(row.favorite, |d| d.child(favorite_badge(tint)))
-                        .text_color(rgb(tint))
-                        .text_size(px(12.))
-                        .child(row.trailing),
-                )
-                .on_click(cx.listener(move |this, _, window, cx| match this.mode {
-                    Mode::Search if this.pending.is_some() || i >= this.hits.len() => (),
-                    Mode::Search => {
-                        this.selected = i;
-                        this.execute(window, cx);
-                    }
-                    Mode::Actions => {
-                        this.cursor = i;
-                        this.execute(window, cx);
-                    }
-                    Mode::Settings => {
-                        this.cursor = i;
-                        this.setting(window, cx);
-                    }
-                    Mode::Capture => (),
-                }))
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, _, window, cx| {
-                        if this.mode == Mode::Search
-                            && this.pending.is_none()
-                            && i < this.hits.len()
-                        {
-                            this.selected = i;
-                            this.switch(Mode::Actions, window, cx);
-                        }
                     }),
-                );
-            list = list.child(entry);
-        }
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .when(row.favorite, |d| d.child(favorite_badge(tint)))
+                    .text_color(rgb(tint))
+                    .text_size(px(12.))
+                    .child(row.trailing),
+            )
+            .on_click(cx.listener(move |this, _, window, cx| match this.mode {
+                Mode::Search if this.pending.is_some() || i >= this.hits.len() => (),
+                Mode::Search => {
+                    this.selected = i;
+                    this.execute(window, cx);
+                }
+                Mode::Actions => {
+                    this.cursor = i;
+                    this.execute(window, cx);
+                }
+                Mode::Settings => {
+                    this.cursor = i;
+                    this.setting(window, cx);
+                }
+                Mode::Capture => (),
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, _, window, cx| {
+                    if this.mode == Mode::Search && this.pending.is_none() && i < this.hits.len() {
+                        this.selected = i;
+                        this.switch(Mode::Actions, window, cx);
+                    }
+                }),
+            )
+    }
 
+    fn footer(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let search = self.mode == Mode::Search;
         let mut footer = div()
             .h(px(placement::FOOTER_HEIGHT as f32))
             .flex_none()
@@ -796,23 +381,21 @@ impl Panel {
                 .child(self.tr("Back", "Volver"))
                 .child(badge("Esc", p));
         }
-        if self.mode != Mode::Capture && (!search || !self.hits.is_empty()) {
-            let label = if search {
-                self.action_name(self.actions()[0]).1
-            } else {
-                self.tr("Select", "Elegir")
-            };
+        let label = match self.mode {
+            Mode::Search => self
+                .hits
+                .get(self.selected)
+                .map(|hit| self.action_name(hit.primary_action()).1),
+            Mode::Capture => None,
+            Mode::Actions | Mode::Settings => Some(self.tr("Select", "Elegir")),
+        };
+        if let Some(label) = label {
             footer = footer
                 .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(rgb(p.edge)))
                 .child(label)
                 .child(badge("Enter", p));
         }
-        surface(p)
-            .flex_col()
-            .min_h_0()
-            .child(section)
-            .child(list)
-            .child(footer)
+        footer
     }
 }
 

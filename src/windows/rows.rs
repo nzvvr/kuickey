@@ -1,0 +1,205 @@
+//! Build the row labels, icons and metadata shared by the results card and footer.
+use super::{Mode, Panel, hairline::Icon, interaction::Setting};
+use gpui::RenderImage;
+use shortcnt::{
+    search::{Action, Target},
+    settings::{Language, Theme, fingerprint},
+};
+use std::sync::Arc;
+
+pub(super) struct Row {
+    pub(super) icon: Icon,
+    pub(super) favorite: bool,
+    pub(super) label: String,
+    pub(super) description: String,
+    pub(super) trailing: String,
+    pub(super) image: Option<Arc<RenderImage>>,
+}
+
+impl Panel {
+    fn setting_row(&self, item: Setting) -> Row {
+        let system = self.tr("System", "Sistema");
+        let yes = self.tr("On", "Sí");
+        let no = self.tr("Off", "No");
+        let (icon, label, detail) = match item {
+            Setting::Hotkey => (
+                Icon::KEYBOARD,
+                self.tr("Global shortcut", "Atajo global").into(),
+                if self.mode == Mode::Capture {
+                    self.tr("Press Ctrl or Alt + key…", "Pulsa Ctrl o Alt + tecla…")
+                } else {
+                    &self.config.hotkey
+                },
+            ),
+            Setting::Theme => (
+                Icon::APPEARANCE,
+                self.tr("Appearance", "Apariencia").into(),
+                match self.config.theme {
+                    Theme::System => system,
+                    Theme::Dark => self.tr("Dark", "Oscuro"),
+                    Theme::Light => self.tr("Light", "Claro"),
+                },
+            ),
+            Setting::Language => (
+                Icon::LANGUAGE,
+                self.tr("Language", "Idioma").into(),
+                match self.config.language {
+                    Language::System => system,
+                    Language::En => "English",
+                    Language::Es => "Español",
+                },
+            ),
+            Setting::Startup => (
+                Icon::STARTUP,
+                self.tr("Start with Windows", "Iniciar con Windows").into(),
+                if self.config.start_at_login { yes } else { no },
+            ),
+            Setting::Clear => (
+                Icon::TRASH,
+                self.tr(
+                    "Clear learned preferences",
+                    "Borrar preferencias aprendidas",
+                )
+                .into(),
+                self.tr(
+                    "Keep favorites and pins",
+                    "Conservar favoritos y fijaciones",
+                ),
+            ),
+            Setting::Add => (
+                Icon::ADD_FOLDER,
+                self.tr("Add search folders", "Añadir carpetas de búsqueda")
+                    .into(),
+                self.tr("Choose…", "Elegir…"),
+            ),
+            Setting::Folder(path) => (
+                Icon::FOLDER,
+                path.display().to_string(),
+                if self.config.folders.contains(&path) {
+                    yes
+                } else {
+                    no
+                },
+            ),
+        };
+        Row {
+            icon,
+            favorite: false,
+            label,
+            description: String::new(),
+            trailing: detail.to_string(),
+            image: None,
+        }
+    }
+
+    pub(super) fn action_name(&self, action: Action) -> (Icon, &'static str) {
+        let hit = &self.hits[self.selected];
+        match action {
+            Action::Open => (Icon::OPEN, self.tr("Open", "Abrir")),
+            Action::CopyValue => (Icon::COPY, self.tr("Copy result", "Copiar resultado")),
+            Action::CopyPath => (Icon::COPY, self.tr("Copy path", "Copiar ruta")),
+            Action::Reveal => (
+                Icon::FOLDER,
+                self.tr("Open file location", "Abrir ubicación"),
+            ),
+            Action::Elevate => (
+                Icon::SHIELD,
+                self.tr("Run as administrator", "Ejecutar como administrador"),
+            ),
+            Action::Favorite => {
+                if self.prefs.favorites.contains(&hit.target.id()) {
+                    (
+                        Icon::STAR,
+                        self.tr("Remove from favorites", "Quitar de favoritos"),
+                    )
+                } else {
+                    (
+                        Icon::STAR,
+                        self.tr("Add to favorites", "Añadir a favoritos"),
+                    )
+                }
+            }
+            Action::Pin => {
+                if self.prefs.pins.get(&fingerprint(&self.query)) == Some(&hit.target.id()) {
+                    (
+                        Icon::PIN,
+                        self.tr("Unpin for this query", "Desfijar para esta búsqueda"),
+                    )
+                } else {
+                    (
+                        Icon::PIN,
+                        self.tr("Pin for this query", "Fijar para esta búsqueda"),
+                    )
+                }
+            }
+        }
+    }
+
+    pub(super) fn rows(&self) -> Vec<Row> {
+        match self.mode {
+            Mode::Settings | Mode::Capture => self
+                .options()
+                .into_iter()
+                .map(|item| self.setting_row(item))
+                .collect(),
+            Mode::Actions => self
+                .actions()
+                .into_iter()
+                .map(|action| {
+                    let (icon, label) = self.action_name(action);
+                    Row {
+                        icon,
+                        favorite: false,
+                        label: label.into(),
+                        description: String::new(),
+                        trailing: String::new(),
+                        image: None,
+                    }
+                })
+                .collect(),
+            Mode::Search => {
+                let pinned = self.prefs.pins.get(&fingerprint(&self.query));
+                self.hits
+                    .iter()
+                    .map(|hit| {
+                        let (icon, kind) = match hit.target {
+                            Target::File(_) => (Icon::FILE, self.tr("File", "Archivo")),
+                            Target::Folder(_) => (Icon::FOLDER, self.tr("Folder", "Carpeta")),
+                            Target::Calculation(_) => {
+                                (Icon::CALCULATOR, self.tr("Calculator", "Calculadora"))
+                            }
+                            _ => (Icon::APP, self.tr("Application", "Aplicación")),
+                        };
+                        let description = match &hit.target {
+                            Target::Calculation(_) => self.query.clone(),
+                            Target::File(path) | Target::Folder(path) => path
+                                .parent()
+                                .map(|p| p.display().to_string())
+                                .unwrap_or_default(),
+                            _ => String::new(),
+                        };
+                        let id = hit.target.id();
+                        let mut trailing = String::new();
+                        if pinned == Some(&id) {
+                            trailing.push_str(self.tr("Pinned  ·  ", "Fijado  ·  "));
+                        }
+                        trailing.push_str(kind);
+                        let image = self
+                            .icons
+                            .iter()
+                            .find(|(key, _)| *key == hit.target)
+                            .and_then(|(_, image)| image.clone());
+                        Row {
+                            icon,
+                            favorite: self.prefs.favorites.contains(&id),
+                            label: hit.title.clone(),
+                            description,
+                            trailing,
+                            image,
+                        }
+                    })
+                    .collect()
+            }
+        }
+    }
+}
