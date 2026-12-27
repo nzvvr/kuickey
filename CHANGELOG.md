@@ -6,6 +6,10 @@ Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for te
 
 - Moved Windows shell actions off the UI thread. The hotkey listener retries when the window is busy, and a late launch result leaves a new search open.
 - Added a local `last-panic.log` for Rust failures. It excludes query text, personal paths and command lines.
+- Navigation keys pressed while a search is running now select from the incoming results. A list refresh cancels a click if it replaces the row under the pointer.
+- Reassigning the saved shortcut retries registration after a conflict. Using the shortcut during capture or folder selection keeps Settings open.
+- Clearing learned preferences also discards choices still waiting for Windows. A failed profile repair keeps the original file in place so the next launch can retry without importing old settings.
+- Fixed loss of significant digits when formatting large calculator results.
 
 ## 0.1.0-alpha.3
 

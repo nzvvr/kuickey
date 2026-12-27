@@ -11,7 +11,7 @@ A keyboard launcher for Windows 11 x64, built with Rust and GPUI. Search apps an
 
 ## Try it
 
-Choose a Windows package under **Assets** in [GitHub Releases](https://github.com/nzvvr/kuickey/releases). Alpha builds are unsigned and intended for testing.
+Choose a Windows package under **Assets** in [GitHub Releases](https://github.com/nzvvr/shortcnt/releases). Alpha builds are unsigned and intended for testing.
 
 [Windows SmartScreen](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation) may flag an unfamiliar download. Compare the SHA-256 hash of the downloaded file with its entry in the same release's `SHA256SUMS.txt`. This checks file integrity. Publisher verification requires a trusted digital signature. Stop installation if the hash differs or Defender reports a threat.
 
@@ -49,6 +49,7 @@ Settings are saved immediately under `%LOCALAPPDATA%\Shortcnt`. Quit before edit
 
 - `config.toml` contains the hotkey, theme, language, startup preference and selected folder paths.
 - `preferences.toml` contains favorites, per-query pins and selection counts keyed by hashes. Hashes are identifiers, not encryption. Clear learned preferences in Settings to keep only explicit favorites and pins.
+- `last-panic.log` records the most recent Rust panic after the profile opens. It contains the version, Unix timestamp, thread type and source location. It omits queries and personal paths.
 - `timings.csv` is written only if the process starts with `SHORTCNT_BENCH` set. It contains operation names and durations in microseconds.
 
 Starting with Windows is opt-in and uses the current user's Run key. Quit from the tray before updating or removing Shortcnt.

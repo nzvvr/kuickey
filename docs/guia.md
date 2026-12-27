@@ -7,7 +7,7 @@
 
 ## Primer uso
 
-Descarga uno de los dos archivos de la sección **Assets** en [GitHub Releases](https://github.com/nzvvr/kuickey/releases). Las versiones alfa son de prueba y todavía no tienen firma digital.
+Descarga uno de los dos archivos de la sección **Assets** en [GitHub Releases](https://github.com/nzvvr/shortcnt/releases). Las versiones alfa son de prueba y todavía no tienen firma digital.
 
 Si Windows muestra «Windows protegió su PC», [SmartScreen](https://learn.microsoft.com/es-es/windows/apps/package-and-deploy/smartscreen-reputation) puede estar avisando de que aún no reconoce al editor o al archivo. Para comprobar la descarga, compara el resultado de `Get-FileHash .\shortcnt-windows-x64-setup.exe -Algorithm SHA256` con la línea del instalador en `SHA256SUMS.txt` de esa misma versión. La coincidencia verifica la integridad del archivo respecto al listado. No acredita al editor. Si el valor difiere o Defender identifica una amenaza, detén la instalación.
 
@@ -117,9 +117,11 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 - Alterna entre un cálculo y una búsqueda con muchos resultados. Comprueba que el campo permanece fijo, que puedes desplazarte por la lista y que los clics en el espacio entre las tarjetas llegan a la ventana de atrás.
 - Si actualizas desde Kuickey, revisa el atajo, los favoritos, las carpetas y el inicio automático. Comprueba que solo aparece Shortcnt en Inicio después de actualizar la instalación predeterminada.
 - Abre una segunda instancia y comprueba que se reutiliza el mismo proceso. Prueba el atajo ocupado por otra aplicación y la recuperación desde la bandeja.
+- Libera el atajo en la otra aplicación y vuelve a elegir la misma combinación en Shortcnt. Comprueba que funciona sin reiniciar y que pulsarlo mientras eliges carpetas deja los ajustes abiertos.
 - Alterna entre ventanas y monitores con diferentes escalas. Confirma que puedes escribir inmediatamente, que Esc devuelve el foco y que el panel se oculta al hacer clic fuera.
 - Abre programas clásicos y de Microsoft Store. Revisa duplicados, iconos, favoritos, fijaciones y ejecución elevada.
 - Con el cliente de League of Legends abierto fuera de una partida, búscalo en Shortcnt y pulsa Enter. Vuelve a pulsar Alt + Espacio, escribe `12*3` y comprueba que Enter copia `36` sin reiniciar Shortcnt. Repite con un clic y verifica que una respuesta tardía no cierre la búsqueda siguiente.
 - Crea, renombra y borra un archivo de prueba. Retira su carpeta de los ajustes durante una actualización y verifica que deja de aparecer. Comprueba que escribir rápidamente y pulsar Enter ejecuta la consulta actual.
+- Escribe una consulta con varios resultados y pulsa ↓ y Enter de inmediato. Debe abrirse el segundo resultado. Si la lista cambia entre presionar y soltar el botón del ratón sobre un resultado, comprueba que el clic no abre el elemento que lo reemplazó.
 - Prueba cálculos incompletos, división entre cero y copia al portapapeles. Verifica el idioma, el tema y el arranque después de reiniciar.
 - Usa Shortcnt durante una semana con Flow desactivado. Anota las tareas que obliguen a volver a Flow, los fallos de foco y las regresiones de rendimiento.
