@@ -19,8 +19,13 @@ pub fn evaluate(input: &str) -> Option<String> {
     if !parser.rest.trim().is_empty() || !parser.operation || !value.is_finite() {
         return None;
     }
-    // Round binary floating point noise without rounding small numbers to zero.
-    let rounded: f64 = format!("{value:.14e}").parse().ok()?;
+    // Preserve the significant digits of large integers. Rounding to 15
+    // digits here can even turn the largest finite f64 into infinity.
+    let rounded = if value.abs() >= 1e15 {
+        value
+    } else {
+        format!("{value:.14e}").parse().ok()?
+    };
     Some(if rounded == 0.0 {
         "0".into()
     } else if !(1e-9..1e15).contains(&rounded.abs()) {
@@ -171,6 +176,19 @@ mod tests {
         ] {
             assert_eq!(evaluate(s).as_deref(), Some(out), "{s}");
         }
+    }
+
+    #[test]
+    fn large_finite_results_round_trip_without_losing_units() {
+        for (input, expected) in [
+            ("1000000000000000+1", 1_000_000_000_000_001.0),
+            ("2^53-1", 9_007_199_254_740_991.0),
+            ("1.7976931348623157e308", f64::MAX),
+            ("-1.7976931348623157e308", f64::MIN),
+        ] {
+            assert_eq!(evaluate(input).unwrap().parse::<f64>().unwrap(), expected);
+        }
+        assert!(evaluate("1.7976931348623157e308*2").is_none());
     }
 
     #[test]
