@@ -1,6 +1,6 @@
 //! Windows Shell integration. All COM objects stay in the apartment that created them.
 use gpui::RenderImage;
-use kuickey::search::{Applications, Target};
+use shortcnt::search::{Applications, Target};
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -253,10 +253,19 @@ pub fn set_startup(enabled: bool) -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     if enabled {
         let path = std::env::current_exe().map_err(|e| e.to_string())?;
-        key.set_string("Kuickey", format!("\"{}\" --background", path.display()))
+        key.set_string("Shortcnt", format!("\"{}\" --background", path.display()))
             .map_err(|e| e.to_string())?;
-    } else if key.get_string("Kuickey").is_ok() {
-        key.remove_value("Kuickey").map_err(|e| e.to_string())?;
+        // A portable upgrade may still have the previous launcher's login command.
+        if key.get_string("Kuickey").is_ok_and(|cmd| {
+            cmd.starts_with('"')
+                && cmd
+                    .to_ascii_lowercase()
+                    .ends_with(r#"\kuickey.exe" --background"#)
+        }) {
+            key.remove_value("Kuickey").map_err(|e| e.to_string())?;
+        }
+    } else if key.get_string("Shortcnt").is_ok() {
+        key.remove_value("Shortcnt").map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -331,7 +340,7 @@ mod tests {
     #[test]
     fn shortcuts_deduplicate_against_the_executable_but_keep_arguments() {
         let _com = Apartment::init().unwrap();
-        let path = std::env::temp_dir().join(format!("kuickey-{}.lnk", std::process::id()));
+        let path = std::env::temp_dir().join(format!("shortcnt-{}.lnk", std::process::id()));
         let exe = std::env::current_exe().unwrap();
         unsafe {
             let link: IShellLinkW =

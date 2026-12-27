@@ -76,42 +76,63 @@ jobs:
       - name: Upload portable ZIP
         uses: actions/upload-artifact@v7
         with:
-          path: dist/kuickey-windows-x64.zip
+          path: dist/shortcnt-windows-x64.zip
           archive: false
           if-no-files-found: error
-      - name: Test install, reinstall and uninstall
+      - name: Test clean install, upgrade from Kuickey, reinstall and uninstall
         shell: pwsh
         run: |
           function Invoke-Setup($path) {
             $process = Start-Process -FilePath $path -ArgumentList '/S' -PassThru -Wait
             if ($process.ExitCode -ne 0) { throw "$path exited with $($process.ExitCode)" }
           }
-          $setup = 'dist\kuickey-windows-x64-setup.exe'
-          $dir = "$env:LOCALAPPDATA\Programs\Kuickey"
-          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kuickey.lnk'
-          $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kuickey'
+          $setup = 'dist\shortcnt-windows-x64-setup.exe'
+          $dir = "$env:LOCALAPPDATA\Programs\Shortcnt"
+          $shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Shortcnt.lnk'
+          $uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Shortcnt'
           $run = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
-          $data = "$env:LOCALAPPDATA\Kuickey"
+          $data = "$env:LOCALAPPDATA\Shortcnt"
+          Invoke-Setup $setup
+          if (!(Test-Path "$dir\shortcnt.exe")) { throw 'Missing executable after clean install' }
+          Invoke-Setup "$dir\Uninstall.exe"
           New-Item -ItemType Directory -Path $data | Out-Null
           Set-Content "$data\config.toml" 'start_at_login = true'
-          Invoke-Setup $setup
+
+          # Reproduce the previous per-user installer registration on this runner.
+          $oldDir = "$env:LOCALAPPDATA\Programs\Kuickey"
+          $oldKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Kuickey'
+          $oldShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) 'Kuickey.lnk'
+          New-Item -ItemType Directory -Path $oldDir | Out-Null
+          New-Item -ItemType File -Path "$oldDir\kuickey.exe", "$oldDir\Uninstall.exe", $oldShortcut | Out-Null
+          New-Item $oldKey | Out-Null
+          Set-ItemProperty $oldKey -Name InstallLocation -Value $oldDir
+          Set-ItemProperty $oldKey -Name UninstallString -Value ('"{0}\Uninstall.exe"' -f $oldDir)
           if (!(Test-Path $run)) { New-Item $run | Out-Null }
-          $command = '"{0}\kuickey.exe" --background' -f $dir
-          Set-ItemProperty $run -Name Kuickey -Value $command
+          Set-ItemProperty $run -Name Kuickey -Value ('"{0}\kuickey.exe" --background' -f $oldDir)
           Invoke-Setup $setup
-          foreach ($item in @("$dir\kuickey.exe", $shortcut, $uninstall)) {
+          foreach ($item in @($oldDir, $oldShortcut, $oldKey)) {
+            if (Test-Path $item) { throw "Left over after upgrade: $item" }
+          }
+          if ((Get-Item $run).GetValue('Kuickey')) { throw 'Old login entry remains' }
+          $command = '"{0}\shortcnt.exe" --background' -f $dir
+          if ((Get-ItemPropertyValue $run Shortcnt) -ne $command) { throw 'Login entry not migrated' }
+          Invoke-Setup $setup
+          foreach ($item in @("$dir\shortcnt.exe", "$dir\papirus\whatsapp.svg", "$dir\papirus\LICENSE", "$dir\papirus\NOTICE", $shortcut, $uninstall)) {
             if (!(Test-Path $item)) { throw "Missing after installation: $item" }
           }
-          if ((Get-ItemPropertyValue $run Kuickey) -ne $command) { throw 'Login entry changed' }
+          if ((Get-ItemPropertyValue $run Shortcnt) -ne $command) { throw 'Login entry changed' }
+          if ((Get-ItemPropertyValue $uninstall DisplayName) -cne 'Shortcnt') { throw 'Wrong application name' }
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+          if ($link.TargetPath -ne "$dir\shortcnt.exe") { throw 'Wrong shortcut target' }
           Invoke-Setup "$dir\Uninstall.exe"
           foreach ($item in @($dir, $shortcut, $uninstall)) {
             if (Test-Path $item) { throw "Left over after uninstall: $item" }
           }
-          if ((Get-Item $run).GetValue('Kuickey')) { throw 'Login entry remains' }
+          if ((Get-Item $run).GetValue('Shortcnt')) { throw 'Login entry remains' }
           if ((Get-Content "$data\config.toml") -ne 'start_at_login = true') { throw 'Settings changed' }
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
-          path: dist/kuickey-windows-x64-setup.exe
+          path: dist/shortcnt-windows-x64-setup.exe
           archive: false
           if-no-files-found: error

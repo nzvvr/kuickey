@@ -1,4 +1,7 @@
+mod hairline;
 mod native;
+mod papirus;
+mod placement;
 mod shell;
 mod view;
 mod worker;
@@ -8,11 +11,11 @@ use gpui_base::{
     Root,
     input::{InputEvent, InputState},
 };
-use kuickey::{
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use shortcnt::{
     search::{Action, SearchResult, Target},
     settings::{self, Language, Preferences, Settings, Theme, fingerprint},
 };
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{collections::VecDeque, fs, path::PathBuf, sync::Arc, time::Instant};
 use windows::Win32::{Foundation::HWND, Globalization::GetUserDefaultUILanguage};
 use worker::{Index, Query, Request, Worker};
@@ -41,22 +44,31 @@ pub fn run() {
     let Some(base) = std::env::var_os("LOCALAPPDATA") else {
         return native::error("LOCALAPPDATA is unavailable.");
     };
-    let dir = PathBuf::from(base).join("Kuickey");
-    if let Err(e) = fs::create_dir_all(&dir) {
-        return native::error(&e.to_string());
-    }
+    let dir = match settings::data_dir(base.as_ref()) {
+        Ok(dir) => dir,
+        Err(e) => return native::error(&e.to_string()),
+    };
     gpui_platform::application().run(move |cx| {
         gpui_base::init(cx);
         let options = WindowOptions {
             kind: WindowKind::PopUp,
+            window_background: WindowBackgroundAppearance::Transparent,
             titlebar: None,
             show: false,
             focus: false,
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(724.), px(472.)),
-                cx,
-            ))),
+            window_bounds: cx.primary_display().map(|display| {
+                let work = display.visible_bounds();
+                let panel = placement::bottom_center(
+                    work.size.width.as_f32() as i32,
+                    work.size.height.as_f32() as i32,
+                    96,
+                    96,
+                );
+                WindowBounds::Windowed(Bounds::new(
+                    work.origin + point(px(panel.x as f32), px(panel.y as f32)),
+                    size(px(panel.width as f32), px(panel.height as f32)),
+                ))
+            }),
             is_resizable: false,
             is_minimizable: false,
             is_movable: false,
@@ -137,7 +149,7 @@ impl Panel {
         let first = !file.exists();
         let (config, broken) = load_or_backup::<Settings>(&file);
         let (prefs, broken_prefs) = load_or_backup::<Preferences>(&dir.join("preferences.toml"));
-        let worker = Worker::start(tx.clone());
+        let worker = Worker::start(tx.clone(), cx.svg_renderer());
         let _ = worker.index.send(Index::Apps);
         worker.folders(config.folders.clone());
         let input = cx.new(|cx| InputState::new(window, cx));
@@ -314,11 +326,15 @@ impl Panel {
                     return;
                 }
                 let was_pending = self.pending.take();
-                let previous = self.hits.get(self.selected).map(|h| &h.target);
-                self.selected = hits
-                    .iter()
-                    .position(|h| Some(&h.target) == previous)
-                    .unwrap_or_default();
+                // Preserve the selection on index refreshes, not on a new query.
+                self.selected = if was_pending.is_some() {
+                    0
+                } else {
+                    self.hits
+                        .get(self.selected)
+                        .and_then(|old| hits.iter().position(|h| h.target == old.target))
+                        .unwrap_or_default()
+                };
                 self.hits = hits;
                 if let Some(start) = was_pending
                     && !self.query.trim().is_empty()
@@ -347,7 +363,12 @@ impl Panel {
 
     fn trim_icons(&mut self, limit: usize, window: &mut Window, cx: &mut Context<Self>) {
         while self.icons.len() > limit {
-            if let Some((_, Some(old))) = self.icons.pop_front() {
+            if let Some((_, Some(old))) = self.icons.pop_front()
+                && !self
+                    .icons
+                    .iter()
+                    .any(|(_, icon)| icon.as_ref().is_some_and(|other| Arc::ptr_eq(other, &old)))
+            {
                 cx.drop_image(old, Some(window));
             }
         }
@@ -367,7 +388,7 @@ impl Panel {
                 !matches!(hit.target, Target::Calculation(_))
                     && !self.icons.iter().any(|(k, _)| k == &hit.target)
             })
-            .map(|hit| hit.target.clone())
+            .cloned()
             .collect();
         if !missing.is_empty() {
             let _ = self.worker.icons.force_send(missing);
@@ -421,6 +442,9 @@ impl Panel {
     }
 
     fn switch(&mut self, mode: Mode, window: &mut Window, cx: &mut Context<Self>) {
+        if mode == Mode::Actions && (self.pending.is_some() || self.hits.is_empty()) {
+            return;
+        }
         self.mode = mode;
         self.cursor = 0;
         self.scroll = ScrollHandle::new();
@@ -436,8 +460,9 @@ impl Panel {
     }
     fn search(&mut self, cx: &mut Context<Self>) {
         self.seq += 1;
+        // Keep the last card visible until the worker replaces it to avoid
+        // collapsing and expanding the window region on every keystroke.
         self.selected = 0;
-        self.hits.clear();
         self.pending = Some(Instant::now());
         self.enter_when_ready = false;
         self.scroll.set_offset(point(px(0.), px(0.)));
@@ -525,7 +550,7 @@ impl Panel {
 
 // Optional instrumentation. Queue file I/O outside the GPUI thread.
 fn measure(label: &'static str, start: Instant, window: &Window) {
-    if std::env::var_os("KUICKEY_BENCH").is_none() {
+    if std::env::var_os("SHORTCNT_BENCH").is_none() {
         return;
     }
     window.on_next_frame(move |_, cx| {
@@ -540,12 +565,12 @@ fn measure(label: &'static str, start: Instant, window: &Window) {
 
 fn record(label: &str, elapsed: std::time::Duration) {
     use std::io::Write;
-    if std::env::var_os("KUICKEY_BENCH").is_some()
+    if std::env::var_os("SHORTCNT_BENCH").is_some()
         && let Some(base) = std::env::var_os("LOCALAPPDATA")
         && let Ok(mut log) = fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(PathBuf::from(base).join("Kuickey/timings.csv"))
+            .open(PathBuf::from(base).join("Shortcnt/timings.csv"))
     {
         let row = format!("{label},{}\n", elapsed.as_micros());
         let _ = log.write_all(row.as_bytes());

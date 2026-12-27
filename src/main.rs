@@ -6,7 +6,7 @@ mod platform;
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Kuickey requires Windows 11 x64.");
+    eprintln!("Shortcnt requires Windows 11 x64.");
 }
 
 #[cfg(windows)]

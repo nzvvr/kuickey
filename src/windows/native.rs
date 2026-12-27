@@ -2,7 +2,8 @@
 //! The GPUI window owns the subclass. The callback only queues messages.
 use super::Event;
 use async_channel::Sender;
-use kuickey::settings::Hotkey;
+use gpui::{Bounds, Pixels};
+use shortcnt::settings::Hotkey;
 use std::{
     cell::{Cell, RefCell},
     time::Instant,
@@ -11,10 +12,16 @@ use windows::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::Threading::CreateMutexW,
-        UI::{HiDpi::*, Input::KeyboardAndMouse::*, Shell::*, WindowsAndMessaging::*},
+        System::{LibraryLoader::GetModuleHandleW, Threading::CreateMutexW},
+        UI::{
+            Controls::{LIM_SMALL, LoadIconMetric},
+            HiDpi::*,
+            Input::KeyboardAndMouse::*,
+            Shell::*,
+            WindowsAndMessaging::*,
+        },
     },
-    core::{HSTRING, w},
+    core::{HSTRING, Owned, PCWSTR, w},
 };
 
 const TRAY: u32 = WM_APP + 47;
@@ -40,9 +47,9 @@ pub struct Instance(HANDLE);
 impl Instance {
     pub fn acquire() -> windows::core::Result<Option<Self>> {
         unsafe {
-            let guard = Self(CreateMutexW(None, false, w!("Local\\Kuickey.Launcher"))?);
+            let guard = Self(CreateMutexW(None, false, w!("Local\\Shortcnt.Launcher"))?);
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                if let Ok(window) = FindWindowW(None, w!("Kuickey")) {
+                if let Ok(window) = FindWindowW(None, w!("Shortcnt")) {
                     let _ = PostMessageW(Some(window), SHOW, WPARAM(0), LPARAM(0));
                 }
                 return Ok(None);
@@ -64,7 +71,7 @@ pub fn error(text: &str) {
         MessageBoxW(
             None,
             &HSTRING::from(text),
-            w!("Kuickey"),
+            w!("Shortcnt"),
             MB_OK | MB_ICONERROR,
         );
     }
@@ -73,20 +80,62 @@ pub fn error(text: &str) {
 pub struct Native {
     pub hwnd: HWND,
     key: Option<(Hotkey, i32)>,
+    shape: RefCell<(Vec<Bounds<Pixels>>, f32)>,
 }
 impl Native {
     pub fn attach(hwnd: HWND, tx: Sender<Event>) -> Self {
         SENDER.with_borrow_mut(|s| *s = Some(tx));
         unsafe {
-            let _ = SetWindowTextW(hwnd, w!("Kuickey"));
+            let _ = SetWindowTextW(hwnd, w!("Shortcnt"));
             TASKBAR.set(RegisterWindowMessageW(w!("TaskbarCreated")));
             if !SetWindowSubclass(hwnd, Some(callback), 1, 0).as_bool() {
-                error("Kuickey could not attach its window handler.");
+                error("Shortcnt could not attach its window handler.");
                 std::process::exit(1);
             }
         }
-        tray(hwnd, true);
-        Self { hwnd, key: None }
+        tray(hwnd, NIM_ADD);
+        Self {
+            hwnd,
+            key: None,
+            shape: RefCell::default(),
+        }
+    }
+
+    // A transparent HWND still intercepts clicks. Only the two visible surfaces
+    // should belong to the launcher, even when the results list is short.
+    pub fn clip_to_cards(&self, cards: Vec<Bounds<Pixels>>, scale: f32) {
+        let shape = (cards, scale);
+        if *self.shape.borrow() == shape {
+            return;
+        }
+        let diameter = (2. * super::placement::RADIUS * scale).round() as i32;
+        unsafe {
+            let region = Owned::new(CreateRectRgn(0, 0, 0, 0));
+            if region.is_invalid() {
+                return;
+            }
+            for card in &shape.0 {
+                let rect = card.to_device_pixels(scale);
+                let part = Owned::new(CreateRoundRectRgn(
+                    rect.left().0,
+                    rect.top().0,
+                    rect.right().0 + 1,
+                    rect.bottom().0 + 1,
+                    diameter,
+                    diameter,
+                ));
+                if part.is_invalid()
+                    || CombineRgn(Some(*region), Some(*region), Some(*part), RGN_OR) == RGN_ERROR
+                {
+                    return;
+                }
+            }
+            if SetWindowRgn(self.hwnd, Some(*region), true) != 0 {
+                // Windows owns the region after a successful call.
+                std::mem::forget(region);
+                self.shape.replace(shape);
+            }
+        }
     }
 
     pub fn register(&mut self, text: &str) -> bool {
@@ -137,17 +186,19 @@ impl Native {
                 let rect = info.rcWork;
                 let (mut x, mut y) = (96, 96);
                 let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-                let w = rect.right - rect.left;
-                let h = rect.bottom - rect.top;
-                let width = (724 * x as i32 / 96).min(w - 16);
-                let height = (472 * y as i32 / 96).min(h - 16);
+                let panel = super::placement::bottom_center(
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    x,
+                    y,
+                );
                 let _ = SetWindowPos(
                     self.hwnd,
                     Some(HWND_TOPMOST),
-                    rect.left + (w - width) / 2,
-                    rect.top + (h - height) / 2,
-                    width,
-                    height,
+                    rect.left + panel.x,
+                    rect.top + panel.y,
+                    panel.width,
+                    panel.height,
                     SWP_SHOWWINDOW,
                 );
             }
@@ -158,7 +209,7 @@ impl Native {
 }
 impl Drop for Native {
     fn drop(&mut self) {
-        tray(self.hwnd, false);
+        tray(self.hwnd, NIM_DELETE);
         unsafe {
             if let Some((_, id)) = self.key {
                 let _ = UnregisterHotKey(Some(self.hwnd), id);
@@ -169,7 +220,7 @@ impl Drop for Native {
     }
 }
 
-fn tray(hwnd: HWND, add: bool) {
+fn tray(hwnd: HWND, message: NOTIFY_ICON_MESSAGE) {
     let mut data = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: hwnd,
@@ -178,41 +229,25 @@ fn tray(hwnd: HWND, add: bool) {
         uCallbackMessage: TRAY,
         ..Default::default()
     };
-    for (unit, value) in data.szTip.iter_mut().zip("Kuickey".encode_utf16()) {
+    for (unit, value) in data.szTip.iter_mut().zip("Shortcnt".encode_utf16()) {
         *unit = value;
     }
     unsafe {
-        if !add {
+        if message == NIM_DELETE {
             let _ = Shell_NotifyIconW(NIM_DELETE, &data);
             return;
         }
-        // Small angled K on a jade tile. The XOR plane is bottom-up BGRA.
-        let mut pixels = [0u32; 32 * 32];
-        for row in 0..32i32 {
-            for col in 0..32i32 {
-                let ink = (6..=9).contains(&col)
-                    || (5..=13).contains(&(col - (row - 15).abs())) && col >= 10;
-                let corner = (col - 15).abs() > 12 && (row - 15).abs() > 12;
-                pixels[(row * 32 + col) as usize] = if corner {
-                    0
-                } else if ink && (6..=25).contains(&row) {
-                    0xff102722
-                } else {
-                    0xff67e4ba
-                };
-            }
-        }
-        if let Ok(icon) = CreateIcon(
-            None,
-            32,
-            32,
-            1,
-            32,
-            [0u8; 128].as_ptr(),
-            pixels.as_ptr().cast(),
-        ) {
+        // The taskbar follows the Windows theme even if the panel overrides it.
+        let light = windows_registry::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+            .and_then(|key| key.get_u32("SystemUsesLightTheme"))
+            .is_ok_and(|value| value != 0);
+        let resource = PCWSTR(std::ptr::without_provenance(if light { 2 } else { 1 }));
+        if let Ok(icon) = GetModuleHandleW(None)
+            .and_then(|module| LoadIconMetric(Some(module.into()), resource, LIM_SMALL))
+        {
             data.hIcon = icon;
-            let _ = Shell_NotifyIconW(NIM_ADD, &data);
+            let _ = Shell_NotifyIconW(message, &data);
             let _ = DestroyIcon(icon);
         }
     }
@@ -222,13 +257,13 @@ fn menu(hwnd: HWND) {
         let Ok(menu) = CreatePopupMenu() else { return };
         let labels = if SPANISH.get() {
             [
-                "Abrir Kuickey",
+                "Abrir Shortcnt",
                 "Configuración",
                 "Actualizar índice",
                 "Salir",
             ]
         } else {
-            ["Open Kuickey", "Settings", "Refresh index", "Quit"]
+            ["Open Shortcnt", "Settings", "Refresh index", "Quit"]
         };
         for (i, label) in labels.iter().enumerate() {
             let _ = AppendMenuW(menu, MF_STRING, i + 1, &HSTRING::from(*label));
@@ -275,7 +310,11 @@ unsafe extern "system" fn callback(
             WM_RBUTTONUP => menu(hwnd),
             _ => (),
         },
-        _ if msg != 0 && msg == TASKBAR.get() => tray(hwnd, true),
+        WM_SETTINGCHANGE => {
+            tray(hwnd, NIM_MODIFY);
+            return unsafe { DefSubclassProc(hwnd, msg, w, l) };
+        }
+        _ if msg != 0 && msg == TASKBAR.get() => tray(hwnd, NIM_ADD),
         _ => return unsafe { DefSubclassProc(hwnd, msg, w, l) },
     }
     LRESULT(0)

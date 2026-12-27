@@ -1,6 +1,12 @@
-# Contributing to Kuickey
+# Contributing to Shortcnt
 
-Kuickey targets Windows 11 x64. Use the toolchain and Windows SDK described in the [build guide](README.md#build). Keep search logic in the portable library and Windows integration under `src/windows`.
+Shortcnt targets Windows 11 x64. Use the toolchain and Windows SDK described in the [build guide](README.md#build). Keep search logic in the portable library and Windows integration under `src/windows`.
+
+## Brand assets
+
+The [Shortcnt artwork](assets/brand/) includes full logos and standalone keycaps. Use the gradient by default and the `mono` variants for single-color surfaces. Choose `dark` for a dark background and `light` for a light background. Keep the keycap interior transparent.
+
+The launcher embeds both SVG logos. Windows uses `shortcnt.ico` for dark surfaces and `shortcnt-light.ico` for light ones. When changing the keycap, export both icons at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. The installer uses a 164 × 314 px welcome image and a 150 × 57 px header in `assets/`.
 
 ## Branches and commits
 
@@ -32,5 +38,5 @@ CI measures the 95th percentile of the matching loop. The 10,000-file case allow
 
 1. Update the version in `Cargo.toml`, refresh the package entry in `Cargo.lock` with `cargo check` and write the release notes in [CHANGELOG.md](CHANGELOG.md).
 2. Merge the tested pull request. Tag the resulting commit on `main` with `v` followed by the exact package version. Push the tag to `origin`. Never move a published version tag.
-3. The Windows workflow builds and tests the installer, ZIP and removal process. **Publish Kuickey** verifies the tag against the tested commit and uploads both artifacts plus `SHA256SUMS.txt`. Versions ending in `-alpha.N`, `-beta.N` or `-rc.N` are prereleases. Plain `X.Y.Z` versions are stable releases.
+3. The Windows workflow builds and tests the installer, ZIP and removal process. **Publish Shortcnt** verifies the tag against the tested commit and uploads both artifacts plus `SHA256SUMS.txt`. Versions ending in `-alpha.N`, `-beta.N` or `-rc.N` are prereleases. Plain `X.Y.Z` versions are stable releases.
 4. Check the published hashes and verify the [manual Windows scenarios](docs/guia.md#pruebas-funcionales) on a desktop before recommending the build for daily use.

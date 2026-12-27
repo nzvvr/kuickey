@@ -1,4 +1,4 @@
-//! Platform-independent search, ranking and settings for Kuickey.
+//! Platform-independent search, ranking and settings for Shortcnt.
 pub mod calculator;
 pub mod catalog;
 pub mod engine;

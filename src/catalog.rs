@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     #[test]
     fn updates_without_escaping_selected_roots() {
-        let root = std::env::temp_dir().join(format!("kuickey-catalog-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("shortcnt-catalog-{}", std::process::id()));
         let sub = root.join("sub");
         fs::create_dir_all(&sub).unwrap();
         let file = sub.join("résumé.txt");
@@ -153,7 +153,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn symlinks_cannot_expand_search_scope() {
-        let base = std::env::temp_dir().join(format!("kuickey-links-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("shortcnt-links-{}", std::process::id()));
         let folder = base.join("included");
         let private = base.join("excluded");
         fs::create_dir_all(&folder).unwrap();

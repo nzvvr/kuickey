@@ -1,6 +1,6 @@
-use super::{Event, shell};
-use kuickey::{catalog::FileCatalog, engine::Engine, search::Target};
+use super::{Event, papirus, shell};
 use notify::{EventKind, RecursiveMode, Watcher, event::ModifyKind};
+use shortcnt::{catalog::FileCatalog, engine::Engine, search::SearchResult};
 use std::{
     cell::Cell,
     path::PathBuf,
@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub use kuickey::engine::{Query, Request};
+pub use shortcnt::engine::{Query, Request};
 pub enum Index {
     Folders(u64, Vec<PathBuf>),
     Refresh,
@@ -22,7 +22,7 @@ pub enum Index {
 pub struct Worker {
     pub search: mpsc::Sender<Request>,
     pub index: mpsc::Sender<Index>,
-    pub icons: async_channel::Sender<Vec<Target>>,
+    pub icons: async_channel::Sender<Vec<SearchResult>>,
     generation: Cell<u64>,
 }
 
@@ -35,11 +35,11 @@ impl Worker {
         let _ = self.index.send(Index::Folders(generation, roots));
     }
 
-    pub fn start(ui: async_channel::Sender<Event>) -> Self {
+    pub fn start(ui: async_channel::Sender<Event>, renderer: gpui::SvgRenderer) -> Self {
         let (search, requests) = mpsc::channel();
         let (index, changes) = mpsc::channel();
-        // Only the latest visible range needs shell icons.
-        let (icons, images) = async_channel::bounded::<Vec<Target>>(1);
+        // Only the latest visible range needs icons.
+        let (icons, images) = async_channel::bounded::<Vec<SearchResult>>(1);
         let worker = Self {
             search: search.clone(),
             index: index.clone(),
@@ -60,16 +60,17 @@ impl Worker {
         });
         let icon_ui = ui.clone();
         thread::spawn(move || {
-            let Ok(_com) = shell::Apartment::init() else {
-                return;
-            };
+            let com = shell::Apartment::init().ok();
+            let mut theme = papirus::Theme::new(renderer);
             while let Ok(batch) = images.recv_blocking() {
-                for target in batch {
+                for hit in batch {
                     if !images.is_empty() {
                         break;
                     }
-                    let icon = shell::icon(&target);
-                    if icon_ui.try_send(Event::Icon(target, icon)).is_err() {
+                    let icon = theme
+                        .icon(&hit)
+                        .or_else(|| com.as_ref().and_then(|_| shell::icon(&hit.target)));
+                    if icon_ui.try_send(Event::Icon(hit.target, icon)).is_err() {
                         return;
                     }
                 }

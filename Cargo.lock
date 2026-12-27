@@ -2600,25 +2600,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "kuickey"
-version = "0.1.0-alpha.2"
-dependencies = [
- "async-channel",
- "blake3",
- "gpui",
- "gpui-base",
- "gpui_platform",
- "image",
- "notify",
- "nucleo-matcher",
- "raw-window-handle",
- "serde",
- "toml 1.2.3+spec-1.1.0",
- "windows 0.62.2",
- "windows-registry",
-]
-
-[[package]]
 name = "kurbo"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4513,6 +4494,26 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "shortcnt"
+version = "0.1.0-alpha.3"
+dependencies = [
+ "async-channel",
+ "blake3",
+ "embed-resource",
+ "gpui",
+ "gpui-base",
+ "gpui_platform",
+ "image",
+ "notify",
+ "nucleo-matcher",
+ "raw-window-handle",
+ "serde",
+ "toml 1.2.3+spec-1.1.0",
+ "windows 0.62.2",
+ "windows-registry",
+]
 
 [[package]]
 name = "signal-hook-registry"

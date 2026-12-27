@@ -1,4 +1,9 @@
-# Kuickey
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/shortcnt-dark.svg">
+    <img src="assets/brand/shortcnt-light.svg" alt="Shortcnt" width="420">
+  </picture>
+</h1>
 
 A keyboard launcher for Windows 11 x64, built with Rust and GPUI. Search apps and selected folders, or type a calculation and copy the answer. The launcher works locally without a network account.
 
@@ -8,14 +13,16 @@ A keyboard launcher for Windows 11 x64, built with Rust and GPUI. Search apps an
 
 Choose a Windows package under **Assets** in [GitHub Releases](https://github.com/nzvvr/kuickey/releases). Alpha builds are unsigned and intended for testing.
 
-- **Installer** — Run `kuickey-windows-x64-setup.exe`. Setup installs Kuickey for the current user in `%LOCALAPPDATA%\Programs\Kuickey` and adds it to the Start menu. No administrator rights are needed.
-- **Portable ZIP** — Extract `kuickey-windows-x64.zip` to a permanent location and run `kuickey.exe`.
+- **Installer** — Run `shortcnt-windows-x64-setup.exe`. Setup installs Shortcnt for the current user in `%LOCALAPPDATA%\Programs\Shortcnt` and adds it to the Start menu. No administrator rights are needed.
+- **Portable ZIP** — Extract `shortcnt-windows-x64.zip` to a permanent location and run `shortcnt.exe`.
 
-Both use the same settings. On first launch, choose which folders to include in Settings. Desktop, Documents and Downloads are suggestions. Leave all of them off for application search only. Press Esc to switch to the search field.
+**Upgrading from Kuickey?** Quit it from the tray first. The installer replaces the default installation and moves its login entry. For a portable copy, launch `shortcnt.exe` from the new ZIP. On first launch, Shortcnt copies your settings, favorites and pins from `%LOCALAPPDATA%\Kuickey` and leaves the originals there.
+
+Both versions use the same settings. On a fresh installation, choose which folders to include in Settings. Desktop, Documents and Downloads are suggestions. Leave all of them off for application search only. Press Esc to switch to the search field.
 
 | Shortcut | Action |
 | --- | --- |
-| Alt + Space | Show or hide the panel |
+| Alt + Space | Show or hide the panel at the bottom center of the active monitor, above the taskbar |
 | Up / Down | Select a result or setting |
 | Enter | Open, copy the calculation or apply a setting |
 | Ctrl + K or right-click | Show actions for the selected item |
@@ -26,24 +33,28 @@ If another launcher owns the shortcut, pick a different combination in Settings.
 
 Try `vsc` for Visual Studio Code or `ws` for WhatsApp. Select your preferred match and press Enter. Repeated choices affect ranking. For a permanent first result, use **Pin for this query**. **Add to favorites** controls the empty search screen independently. Only favorite and frequently used applications appear there.
 
-Search matches names using ordered, possibly noncontiguous letters. Apps come from the Start menu, the App Paths registry keys and Windows packaged apps. Files are matched by name under the folders you enable. The catalog lives in memory. Kuickey watches those folders for changes and skips reparse points, including junctions and some cloud placeholders.
+Search matches names using ordered, possibly noncontiguous letters. Apps come from the Start menu, the App Paths registry keys and Windows packaged apps. Files are matched by name under the folders you enable. The catalog lives in memory. Shortcnt watches those folders for changes and skips reparse points, including junctions and some cloud placeholders.
+
+Shortcnt embeds [Hairline UI](https://github.com/Hairline-UI/hairline-icons) icons for the search bar, actions, settings and favorites. Both the code and the Hairline icons use the [MIT license](LICENSE).
+
+Search results use a local selection of [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) icons for recognized apps, folders and common file types. Shortcnt uses the Windows icon when a match is unavailable. Both packages ship the original SVG files, credits and GPLv3 license in a separate `papirus` folder beside `shortcnt.exe`.
 
 The calculator supports `+ - * / ^`, parentheses, postfix percentages, decimal points or commas, `pi`, `e`, `sqrt`, `cbrt`, `abs`, `round`, `exp`, `ln`, `log` (base 10), `log2`, and trigonometric and inverse trigonometric functions in radians. Try `200*15%`, `12*3` and `sin(pi/2)`. Results use floating-point arithmetic. Incomplete or invalid expressions don't produce a calculator row.
 
 ## Local settings
 
-Settings are saved immediately under `%LOCALAPPDATA%\Kuickey`. Quit before editing TOML by hand.
+Settings are saved immediately under `%LOCALAPPDATA%\Shortcnt`. Quit before editing TOML by hand.
 
 - `config.toml` contains the hotkey, theme, language, startup preference and selected folder paths.
 - `preferences.toml` contains favorites, per-query pins and selection counts keyed by hashes. Hashes are identifiers, not encryption. Clear learned preferences in Settings to keep only explicit favorites and pins.
-- `timings.csv` is written only if the process starts with `KUICKEY_BENCH` set. It contains operation names and durations in microseconds.
+- `timings.csv` is written only if the process starts with `SHORTCNT_BENCH` set. It contains operation names and durations in microseconds.
 
-Starting with Windows is opt-in and uses the current user's Run key. Quit from the tray before updating or removing Kuickey.
+Starting with Windows is opt-in and uses the current user's Run key. Quit from the tray before updating or removing Shortcnt.
 
 - For an installed copy, run the new installer to update or use **Settings → Apps → Installed apps** to uninstall. The uninstaller removes the login entry if it points to the installed copy.
-- For a portable copy, turn off startup in Kuickey before moving or deleting the extracted folder.
+- For a portable copy, turn off startup in Shortcnt before moving or deleting the extracted folder.
 
-Remove `%LOCALAPPDATA%\Kuickey` separately if you want to erase preferences.
+To erase preferences, quit the launcher and remove `%LOCALAPPDATA%\Shortcnt`. If you upgraded, also remove the old Kuickey profile to prevent another import.
 
 ## Build
 
@@ -64,7 +75,7 @@ cargo test --locked --release --all-targets
 .\scripts\package.ps1
 ```
 
-The script writes `dist\kuickey-windows-x64.zip`. To also build `dist\kuickey-windows-x64-setup.exe`, install [NSIS](https://nsis.sourceforge.io/) 3.10 or later and run `.\scripts\package.ps1 -Installer`. The Windows workflow uploads the ZIP and the unsigned installer as separate artifacts. It checks silent installation, reinstallation and removal before uploading the installer. Updates are manual.
+The script writes `dist\shortcnt-windows-x64.zip`. To also build `dist\shortcnt-windows-x64-setup.exe`, install [NSIS](https://nsis.sourceforge.io/) 3.10 or later and run `.\scripts\package.ps1 -Installer`. The Windows workflow uploads the ZIP and the unsigned installer as separate artifacts. It checks silent installation, reinstallation and removal before uploading the installer. Updates are manual.
 
 The core tests also run on Linux via `cargo test --locked`. See [performance checks](CONTRIBUTING.md#performance-checks) for synthetic benchmarks and the [validation guide](docs/guia.md#validación-en-windows) to measure the complete application on Windows.
 

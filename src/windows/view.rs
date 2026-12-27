@@ -1,4 +1,22 @@
+use super::hairline::{Icon, favorite_badge};
 use super::*;
+
+fn logo(dark: bool) -> Arc<Image> {
+    use std::sync::LazyLock;
+    static DARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../../assets/brand/shortcnt-dark.svg").to_vec(),
+        ))
+    });
+    static LIGHT: LazyLock<Arc<Image>> = LazyLock::new(|| {
+        Arc::new(Image::from_bytes(
+            ImageFormat::Svg,
+            include_bytes!("../../assets/brand/shortcnt-light.svg").to_vec(),
+        ))
+    });
+    if dark { DARK.clone() } else { LIGHT.clone() }
+}
 
 #[derive(Clone)]
 enum Setting {
@@ -276,13 +294,6 @@ impl Palette {
     }
 }
 
-fn icon(code: &'static str, color: u32) -> Div {
-    div()
-        .font_family("Segoe Fluent Icons")
-        .text_size(px(17.))
-        .text_color(rgb(color))
-        .child(code)
-}
 fn badge(label: &'static str, p: Palette) -> Div {
     div()
         .flex_none()
@@ -296,7 +307,8 @@ fn badge(label: &'static str, p: Palette) -> Div {
 }
 
 struct Row {
-    glyph: &'static str,
+    icon: Icon,
+    favorite: bool,
     label: String,
     description: String,
     trailing: String,
@@ -308,9 +320,9 @@ impl Panel {
         let system = self.tr("System", "Sistema");
         let yes = self.tr("On", "Sí");
         let no = self.tr("Off", "No");
-        let (glyph, label, detail) = match item {
+        let (icon, label, detail) = match item {
             Setting::Hotkey => (
-                "",
+                Icon::KEYBOARD,
                 self.tr("Global shortcut", "Atajo global").into(),
                 if self.mode == Mode::Capture {
                     self.tr("Press Ctrl or Alt + key…", "Pulsa Ctrl o Alt + tecla…")
@@ -319,7 +331,7 @@ impl Panel {
                 },
             ),
             Setting::Theme => (
-                "",
+                Icon::APPEARANCE,
                 self.tr("Appearance", "Apariencia").into(),
                 match self.config.theme {
                     Theme::System => system,
@@ -328,7 +340,7 @@ impl Panel {
                 },
             ),
             Setting::Language => (
-                "",
+                Icon::LANGUAGE,
                 self.tr("Language", "Idioma").into(),
                 match self.config.language {
                     Language::System => system,
@@ -337,12 +349,12 @@ impl Panel {
                 },
             ),
             Setting::Startup => (
-                "",
+                Icon::STARTUP,
                 self.tr("Start with Windows", "Iniciar con Windows").into(),
                 if self.config.start_at_login { yes } else { no },
             ),
             Setting::Clear => (
-                "",
+                Icon::TRASH,
                 self.tr(
                     "Clear learned preferences",
                     "Borrar preferencias aprendidas",
@@ -354,13 +366,13 @@ impl Panel {
                 ),
             ),
             Setting::Add => (
-                "",
+                Icon::ADD_FOLDER,
                 self.tr("Add search folders", "Añadir carpetas de búsqueda")
                     .into(),
                 self.tr("Choose…", "Elegir…"),
             ),
             Setting::Folder(path) => (
-                "",
+                Icon::FOLDER,
                 path.display().to_string(),
                 if self.config.folders.contains(&path) {
                     yes
@@ -370,7 +382,8 @@ impl Panel {
             ),
         };
         Row {
-            glyph,
+            icon,
+            favorite: false,
             label,
             description: String::new(),
             trailing: detail.to_string(),
@@ -378,33 +391,42 @@ impl Panel {
         }
     }
 
-    fn action_name(&self, action: Action) -> (&'static str, &'static str) {
+    fn action_name(&self, action: Action) -> (Icon, &'static str) {
         let hit = &self.hits[self.selected];
         match action {
-            Action::Open => ("", self.tr("Open", "Abrir")),
-            Action::CopyValue => ("", self.tr("Copy result", "Copiar resultado")),
-            Action::CopyPath => ("", self.tr("Copy path", "Copiar ruta")),
-            Action::Reveal => ("", self.tr("Open file location", "Abrir ubicación")),
+            Action::Open => (Icon::OPEN, self.tr("Open", "Abrir")),
+            Action::CopyValue => (Icon::COPY, self.tr("Copy result", "Copiar resultado")),
+            Action::CopyPath => (Icon::COPY, self.tr("Copy path", "Copiar ruta")),
+            Action::Reveal => (
+                Icon::FOLDER,
+                self.tr("Open file location", "Abrir ubicación"),
+            ),
             Action::Elevate => (
-                "",
+                Icon::SHIELD,
                 self.tr("Run as administrator", "Ejecutar como administrador"),
             ),
             Action::Favorite => {
                 if self.prefs.favorites.contains(&hit.target.id()) {
-                    ("", self.tr("Remove from favorites", "Quitar de favoritos"))
+                    (
+                        Icon::STAR,
+                        self.tr("Remove from favorites", "Quitar de favoritos"),
+                    )
                 } else {
-                    ("", self.tr("Add to favorites", "Añadir a favoritos"))
+                    (
+                        Icon::STAR,
+                        self.tr("Add to favorites", "Añadir a favoritos"),
+                    )
                 }
             }
             Action::Pin => {
                 if self.prefs.pins.get(&fingerprint(&self.query)) == Some(&hit.target.id()) {
                     (
-                        "",
+                        Icon::PIN,
                         self.tr("Unpin for this query", "Desfijar para esta búsqueda"),
                     )
                 } else {
                     (
-                        "",
+                        Icon::PIN,
                         self.tr("Pin for this query", "Fijar para esta búsqueda"),
                     )
                 }
@@ -423,9 +445,10 @@ impl Panel {
                 .actions()
                 .into_iter()
                 .map(|action| {
-                    let (glyph, label) = self.action_name(action);
+                    let (icon, label) = self.action_name(action);
                     Row {
-                        glyph,
+                        icon,
+                        favorite: false,
                         label: label.into(),
                         description: String::new(),
                         trailing: String::new(),
@@ -437,11 +460,13 @@ impl Panel {
                 .hits
                 .iter()
                 .map(|hit| {
-                    let (glyph, kind) = match hit.target {
-                        Target::File(_) => ("", self.tr("File", "Archivo")),
-                        Target::Folder(_) => ("", self.tr("Folder", "Carpeta")),
-                        Target::Calculation(_) => ("", self.tr("Calculator", "Calculadora")),
-                        _ => ("", self.tr("Application", "Aplicación")),
+                    let (icon, kind) = match hit.target {
+                        Target::File(_) => (Icon::FILE, self.tr("File", "Archivo")),
+                        Target::Folder(_) => (Icon::FOLDER, self.tr("Folder", "Carpeta")),
+                        Target::Calculation(_) => {
+                            (Icon::CALCULATOR, self.tr("Calculator", "Calculadora"))
+                        }
+                        _ => (Icon::APP, self.tr("Application", "Aplicación")),
                     };
                     let description = match &hit.target {
                         Target::Calculation(_) => self.query.clone(),
@@ -451,11 +476,9 @@ impl Panel {
                             .unwrap_or_default(),
                         _ => String::new(),
                     };
+                    let id = hit.target.id();
                     let mut trailing = String::new();
-                    if self.prefs.favorites.contains(&hit.target.id()) {
-                        trailing.push_str("★  ");
-                    }
-                    if self.prefs.pins.get(&fingerprint(&self.query)) == Some(&hit.target.id()) {
+                    if self.prefs.pins.get(&fingerprint(&self.query)) == Some(&id) {
                         trailing.push_str(self.tr("Pinned  ·  ", "Fijado  ·  "));
                     }
                     trailing.push_str(kind);
@@ -465,7 +488,8 @@ impl Panel {
                         .find(|(key, _)| *key == hit.target)
                         .and_then(|(_, image)| image.clone());
                     Row {
-                        glyph,
+                        icon,
+                        favorite: self.prefs.favorites.contains(&id),
                         label: hit.title.clone(),
                         description,
                         trailing,
@@ -477,64 +501,89 @@ impl Panel {
     }
 }
 
-impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Palette::new(self.dark);
-        let search = self.mode == Mode::Search;
-        let header = div()
-            .flex()
+fn surface(p: Palette) -> Div {
+    div()
+        .w_full()
+        .flex()
+        .rounded(px(placement::RADIUS))
+        .border_1()
+        .border_color(rgb(p.edge))
+        .bg(rgb(p.bg))
+        .overflow_hidden()
+}
+
+impl Panel {
+    fn bottom_bar(&self, p: Palette, cx: &mut Context<Self>) -> Div {
+        let bar = surface(p)
             .flex_none()
             .items_center()
-            .gap(px(15.))
-            .h(px(65.))
-            .px(px(22.))
-            .border_b_1()
-            .border_color(rgb(p.edge));
-        let header = if search {
-            header
-                .child(icon("", p.muted))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(18.))
-                        .child(gpui_base::input::Input::new(&self.input)),
-                )
-                .child(
-                    div()
-                        .id("settings")
-                        .cursor_pointer()
-                        .rounded(px(6.))
-                        .p(px(6.))
-                        .hover(move |s| s.bg(rgb(p.tile)))
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.switch(Mode::Settings, window, cx)
-                        }))
-                        .child(icon("", p.muted)),
-                )
+            .gap(px(14.))
+            .h(px(placement::BAR_HEIGHT as f32))
+            .pl(px(22.))
+            .pr(px(14.));
+        if self.mode == Mode::Search {
+            bar.child(
+                div()
+                    .id("search-field")
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .gap(px(14.))
+                    .flex_1()
+                    .min_w_0()
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.input.update(cx, |field, cx| field.focus(window, cx));
+                        }),
+                    )
+                    .child(Icon::SEARCH.render(p.muted, false))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(18.))
+                            .child(gpui_base::input::Input::new(&self.input)),
+                    ),
+            )
+            .child(
+                div()
+                    .id("settings")
+                    .cursor_pointer()
+                    .rounded(px(9.))
+                    .p(px(8.))
+                    .hover(move |s| s.bg(rgb(p.tile)))
+                    .on_click(
+                        cx.listener(|this, _, window, cx| this.switch(Mode::Settings, window, cx)),
+                    )
+                    .child(Icon::SETTINGS.render(p.muted, false)),
+            )
         } else {
             let label = if self.mode == Mode::Actions {
                 self.hits[self.selected].title.clone()
             } else {
                 self.tr("Settings", "Configuración").into()
             };
-            header
-                .child(
-                    div()
-                        .id("back")
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
-                        .child(icon("", p.accent)),
-                )
-                .child(
-                    div()
-                        .truncate()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(18.))
-                        .child(label),
-                )
-        };
-        let rows = self.rows();
+            bar.child(
+                div()
+                    .id("back")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
+                    .child(Icon::BACK.render(p.accent, false)),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(px(18.))
+                    .child(label),
+            )
+        }
+    }
+
+    fn options_card(&self, rows: Vec<Row>, p: Palette, cx: &mut Context<Self>) -> Div {
+        let search = self.mode == Mode::Search;
         let index = if search { self.selected } else { self.cursor };
         let caption = match self.mode {
             Mode::Search if self.query.is_empty() => self.tr(
@@ -550,7 +599,7 @@ impl Render for Panel {
             .items_center()
             .justify_between()
             .px(px(22.))
-            .h(px(34.))
+            .h(px(placement::SECTION_HEIGHT as f32))
             .flex_none()
             .text_size(px(12.))
             .font_weight(FontWeight::MEDIUM)
@@ -571,7 +620,7 @@ impl Render for Panel {
             .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .min_h_0()
-            .flex_1()
+            .h(px(placement::list_height(rows.len()) as f32))
             .mx(px(10.));
         if rows.is_empty() {
             let (title, description) = if self.query.trim().is_empty() {
@@ -612,18 +661,20 @@ impl Render for Panel {
         }
         for (i, row) in rows.into_iter().enumerate() {
             let selected = index == i;
+            let tint = if selected { p.accent } else { p.muted };
             let graphic = if let Some(image) = row.image {
                 img(image).size(px(26.)).into_any_element()
             } else {
-                icon(row.glyph, if selected { p.accent } else { p.muted }).into_any_element()
+                row.icon.render(tint, selected).into_any_element()
             };
             let entry = div()
                 .id(("item", i))
-                .h(px(46.))
+                .h(px(placement::ROW_HEIGHT as f32))
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap(px(11.))
-                .rounded(px(8.))
+                .rounded(px(10.))
                 .px(px(12.))
                 .cursor_pointer()
                 .when(selected, |d| d.bg(rgb(p.selected)))
@@ -663,11 +714,16 @@ impl Render for Panel {
                 .child(
                     div()
                         .flex_none()
-                        .text_color(rgb(if selected { p.accent } else { p.muted }))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .when(row.favorite, |d| d.child(favorite_badge(tint)))
+                        .text_color(rgb(tint))
                         .text_size(px(12.))
                         .child(row.trailing),
                 )
                 .on_click(cx.listener(move |this, _, window, cx| match this.mode {
+                    Mode::Search if this.pending.is_some() || i >= this.hits.len() => (),
                     Mode::Search => {
                         this.selected = i;
                         this.execute(window, cx);
@@ -685,7 +741,10 @@ impl Render for Panel {
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |this, _, window, cx| {
-                        if this.mode == Mode::Search && i < this.hits.len() {
+                        if this.mode == Mode::Search
+                            && this.pending.is_none()
+                            && i < this.hits.len()
+                        {
                             this.selected = i;
                             this.switch(Mode::Actions, window, cx);
                         }
@@ -695,9 +754,9 @@ impl Render for Panel {
         }
 
         let mut footer = div()
-            .h(px(46.))
+            .h(px(placement::FOOTER_HEIGHT as f32))
             .flex_none()
-            .mt(px(5.))
+            .mt(px(placement::FOOTER_GAP as f32))
             .border_t_1()
             .border_color(rgb(p.edge))
             .px(px(18.))
@@ -705,12 +764,7 @@ impl Render for Panel {
             .items_center()
             .gap(px(8.))
             .text_size(px(12.))
-            .child(
-                div()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgb(p.accent))
-                    .child("Kuickey"),
-            );
+            .child(img(logo(self.dark)).w(px(85.)).h(px(18.)).flex_none());
         footer = footer.child(
             div()
                 .flex_1()
@@ -753,21 +807,44 @@ impl Render for Panel {
                 .child(label)
                 .child(badge("Enter", p));
         }
+        surface(p)
+            .flex_col()
+            .min_h_0()
+            .child(section)
+            .child(list)
+            .child(footer)
+    }
+}
+
+impl Render for Panel {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Palette::new(self.dark);
+        let rows = self.rows();
+        let show_card = !rows.is_empty()
+            || self.status.is_some()
+            || (!self.query.trim().is_empty() && self.pending.is_none());
+        let panel = cx.weak_entity();
         div()
             .size_full()
-            .bg(rgb(p.bg))
             .text_color(rgb(p.text))
             .font_family("Segoe UI")
             .text_size(px(14.))
             .flex()
             .flex_col()
-            .border_1()
-            .border_color(rgb(p.edge))
-            .overflow_hidden()
+            .justify_end()
+            .gap(px(placement::GAP as f32))
             .track_focus(&self.focus)
-            .child(header)
-            .child(section)
-            .child(list)
-            .child(footer)
+            .when(show_card, |layout| {
+                layout.child(self.options_card(rows, p, cx))
+            })
+            .child(self.bottom_bar(p, cx))
+            .on_children_prepainted(move |cards, window, cx| {
+                if let Some(panel) = panel.upgrade() {
+                    panel
+                        .read(cx)
+                        .native
+                        .clip_to_cards(cards, window.scale_factor());
+                }
+            })
     }
 }

@@ -9,11 +9,27 @@ try {
     cargo build --locked --release --target $target
     if ($LASTEXITCODE -ne 0) { throw 'Windows release build failed' }
     $output = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
-    $binary = Join-Path $output "$target/release/kuickey.exe"
+    $binary = Join-Path $output "$target/release/shortcnt.exe"
+    $exe = Get-Item -LiteralPath $binary
+    $info = $exe.VersionInfo
+    if ($info.ProductName -cne 'Shortcnt' -or $info.OriginalFilename -cne 'shortcnt.exe') {
+        throw 'Missing Shortcnt version resources'
+    }
     New-Item -ItemType Directory -Force -Path dist | Out-Null
-    $zip = 'dist/kuickey-windows-x64.zip'
-    $files = @($binary, 'LICENSE', 'README.md', 'docs', 'scripts/measure.ps1')
+    $zip = 'dist/shortcnt-windows-x64.zip'
+    $files = @($binary, 'LICENSE', 'README.md', 'docs', 'scripts/measure.ps1', 'assets/papirus')
     Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
+    # Keep relative logo links working when the docs are opened offline.
+    $archive = [IO.Compression.ZipFile]::Open((Get-Item $zip).FullName, 'Update')
+    try {
+        foreach ($logo in Get-ChildItem -Path 'assets/brand/shortcnt-*.svg') {
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $archive, $logo.FullName, "assets/brand/$($logo.Name)"
+            ) | Out-Null
+        }
+    } finally {
+        $archive.Dispose()
+    }
     Get-FileHash -LiteralPath $zip -Algorithm SHA256
 
     if ($Installer) {
@@ -22,21 +38,17 @@ try {
         if (!(Test-Path -LiteralPath $makensis -PathType Leaf)) {
             throw 'Install NSIS 3.10 or newer to build the installer. The portable ZIP is ready.'
         }
-        $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
-        if ($LASTEXITCODE -ne 0) { throw 'Could not read the package version' }
-        $version = $metadata.packages[0].version
-        # Windows version resources require four numbers, even for a prerelease.
-        $revision = 65535
-        if ($version -match '-(alpha|beta|rc)\.(\d+)$') {
-            $number = [int]$Matches[2]
-            if ($number -gt 9999) { throw 'Prerelease number exceeds 9999' }
-            $revision = @{ alpha = 0; beta = 10000; rc = 20000 }[$Matches[1]] + $number
-        }
-        $fileVersion = ($version -split '[-+]')[0] + ".$revision"
-        $source = (Get-Item -LiteralPath $binary).FullName
-        & $makensis /V2 /WX /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DAPP_BINARY=$source" scripts/installer.nsi
+        $version = $info.ProductVersion
+        $fileVersion = $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart -join '.'
+        $source = $exe.FullName
+        # Remove only files shipped by Shortcnt, even if the user added other SVGs.
+        $cleanup = Join-Path $exe.DirectoryName 'papirus-uninstall.nsh'
+        Get-ChildItem -LiteralPath 'assets/papirus' -File | ForEach-Object {
+            'Delete "$INSTDIR\papirus\{0}"' -f $_.Name
+        } | Set-Content -LiteralPath $cleanup -Encoding utf8
+        & $makensis /V2 /WX /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DAPP_BINARY=$source" "/DPAPIRUS_UNINSTALL=$cleanup" scripts/installer.nsi
         if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
-        Get-FileHash -LiteralPath 'dist/kuickey-windows-x64-setup.exe' -Algorithm SHA256
+        Get-FileHash -LiteralPath 'dist/shortcnt-windows-x64-setup.exe' -Algorithm SHA256
     }
 } finally {
     Pop-Location

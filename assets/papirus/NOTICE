@@ -1,0 +1,34 @@
+Papirus icon theme
+https://github.com/PapirusDevelopmentTeam/papirus-icon-theme
+
+The SVG files here are unmodified sources from Papirus/48x48 in Ubuntu's
+papirus-icon-theme package, version 20250501+git20260316-0ubuntu1.
+This selection includes apps, places and mimetypes, with symlinks
+resolved into individual files. See LICENSE for the GNU GPL version 3.
+Logos belong to their respective trademark holders.
+
+The original package credits follow.
+
+Files: *
+Copyright: 2016-2017 Alexey Varfolomeev <varlesh@gmail.com>
+           2016-2017 Sergei Eremenko <finalitik@gmail.com>
+           2016-2017 Papirus Development Team
+License: GPL-3
+Comment:
+ Original sources:
+ .
+  - Paper Icon Theme (https://github.com/snwh/paper-icon-theme)
+    Author: Sam Hewitt (https://samuelhewitt.com)
+    License: LGPL-3 (https://github.com/PapirusDevelopmentTeam/papirus-icon-theme/issues/1049#issuecomment-356642584)
+ .
+  - Numix icon theme (https://github.com/numixproject/numix-icon-theme)
+    Author: Numix Project (http://numixproject.org)
+    License: GPL-3
+ .
+  - Numix Core (https://github.com/numixproject/numix-core)
+    Author: Numix Project (http://numixproject.org)
+    License: GPL-3
+ .
+  - elementary+ Icon Theme (https://github.com/mank319/elementaryPlus)
+    Author: elementaryPlus contributors (https://github.com/mank319/elementaryPlus)
+    License: GPL-3

@@ -1,6 +1,14 @@
 # Changelog
 
-Kuickey uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
+Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
+
+## 0.1.0-alpha.3 (unreleased)
+
+- Renamed Kuickey to Shortcnt across the launcher, Windows installer and portable package. Existing users keep their hotkey, indexed folders, favorites and pinned results.
+- Added light and dark logos to the launcher, notification area, setup wizard and documentation.
+- The rounded search bar stays above the taskbar on the active monitor. A separate results card grows upward and scrolls when more than seven rows match.
+- Search results use local Papirus icons for supported apps, folders and file types, with Windows icons as a fallback.
+- Embedded Hairline UI icons for the search bar, settings, actions, calculator and favorite markers.
 
 ## 0.1.0-alpha.2
 

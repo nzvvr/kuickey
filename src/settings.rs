@@ -74,6 +74,26 @@ impl Hotkey {
     }
 }
 
+/// Import the previous launcher's profile once, without modifying the originals.
+pub fn data_dir(local_app_data: &Path) -> io::Result<PathBuf> {
+    let dir = local_app_data.join("Shortcnt");
+    fs::create_dir_all(&dir)?;
+    if !dir.join("config.toml").try_exists()? {
+        let legacy = local_app_data.join("Kuickey");
+        // Copy config last so an interrupted import can be retried.
+        for name in ["preferences.toml", "config.toml"] {
+            let source = legacy.join(name);
+            let dest = dir.join(name);
+            if source.try_exists()? && !dest.try_exists()? {
+                let tmp = dest.with_extension("tmp");
+                fs::copy(source, &tmp)?;
+                fs::rename(tmp, dest)?;
+            }
+        }
+    }
+    Ok(dir)
+}
+
 pub fn load<T: DeserializeOwned + Default>(path: &Path) -> io::Result<T> {
     match fs::read_to_string(path) {
         Ok(data) => toml::from_str(&data).map_err(io::Error::other),
@@ -147,6 +167,45 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn imports_only_profile_files_and_preserves_changes() {
+        let base = std::env::temp_dir().join(format!("shortcnt-profile-{}", std::process::id()));
+        let old = base.join("Kuickey");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("config.toml"), "start_at_login = true").unwrap();
+        fs::write(old.join("preferences.toml"), "favorites = ['app']").unwrap();
+        fs::write(old.join("timings.csv"), "old measurements").unwrap();
+
+        let dir = data_dir(&base).unwrap();
+        assert_eq!(dir, base.join("Shortcnt"));
+        assert!(
+            load::<Settings>(&dir.join("config.toml"))
+                .unwrap()
+                .start_at_login
+        );
+        let prefs = dir.join("preferences.toml");
+        assert!(
+            load::<Preferences>(&prefs)
+                .unwrap()
+                .favorites
+                .contains("app")
+        );
+        assert!(!dir.join("timings.csv").exists());
+
+        save(&dir.join("config.toml"), &Settings::default()).unwrap();
+        fs::remove_file(&prefs).unwrap();
+        data_dir(&base).unwrap();
+        assert!(
+            !load::<Settings>(&dir.join("config.toml"))
+                .unwrap()
+                .start_at_login
+        );
+        assert!(!prefs.exists());
+        assert!(old.join("preferences.toml").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
     #[test]
     fn hotkey_validation() {
         assert_eq!(Hotkey::parse("Alt+Space").unwrap().key, 32);
@@ -157,7 +216,7 @@ mod tests {
     }
     #[test]
     fn settings_and_recovery() {
-        let file = std::env::temp_dir().join(format!("kuickey-{}.toml", std::process::id()));
+        let file = std::env::temp_dir().join(format!("shortcnt-{}.toml", std::process::id()));
         let mut settings = Settings::default();
         assert_eq!(load::<Settings>(&file).unwrap(), settings);
         settings.folders.push(PathBuf::from(r"C:\Mis fotos"));

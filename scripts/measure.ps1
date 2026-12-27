@@ -1,8 +1,8 @@
 # Compare idle launchers one at a time. Never record search text or window titles.
 [CmdletBinding()]
 param(
-    [ValidateSet('kuickey','Flow.Launcher')]
-    [string]$ProcessName = 'kuickey',
+    [ValidateSet('shortcnt','Flow.Launcher')]
+    [string]$ProcessName = 'shortcnt',
     [ValidateRange(5,86400)]
     [int]$Seconds = 60,
     [ValidateRange(1,300)]
@@ -53,8 +53,8 @@ $report = [ordered]@{
 if ($BaselineMiB -gt 0) {
     $report['MemorySavingPercent'] = [math]::Round(100 * (1 - $ram / $BaselineMiB), 2)
 }
-$timings = Join-Path $env:LOCALAPPDATA 'Kuickey/timings.csv'
-if ($ProcessName -eq 'kuickey' -and (Test-Path -LiteralPath $timings)) {
+$timings = Join-Path $env:LOCALAPPDATA 'Shortcnt/timings.csv'
+if ($ProcessName -eq 'shortcnt' -and (Test-Path -LiteralPath $timings)) {
     $rows = Import-Csv -LiteralPath $timings -Header Action,Microseconds
     foreach ($action in @('open','search','startup','apps','files')) {
         $values = @($rows | Where-Object { $_.Action -eq $action } |

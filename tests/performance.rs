@@ -1,10 +1,10 @@
 //! Run this integration test in isolation with optimizations enabled.
-use kuickey::{
+use nucleo_matcher::Matcher;
+use shortcnt::{
     catalog::FileCatalog,
     search::{Search, Target},
     settings::Preferences,
 };
-use nucleo_matcher::Matcher;
 use std::{
     hint::black_box,
     time::{Duration, Instant},

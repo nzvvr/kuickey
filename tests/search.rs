@@ -1,9 +1,9 @@
-use kuickey::{
+use nucleo_matcher::Matcher;
+use shortcnt::{
     catalog::FileCatalog,
     search::{Action, Applications, Calculator, Search, Target},
     settings::Preferences,
 };
-use nucleo_matcher::Matcher;
 use std::time::Instant;
 
 fn docs(n: usize) -> FileCatalog {
@@ -58,7 +58,7 @@ fn explicit_pin_can_override_a_calculator_constant() {
     let mut prefs = Preferences::default();
     prefs
         .pins
-        .insert(kuickey::settings::fingerprint("e"), target.id());
+        .insert(shortcnt::settings::fingerprint("e"), target.id());
     let apps = Applications(vec![("Editor".into(), target)]);
     let hits = Search::run("e", &prefs, &mut Matcher::default(), &[&apps, &Calculator]);
     assert_eq!(hits[0].title, "Editor");
@@ -100,7 +100,7 @@ fn duplicate_names_keep_distinct_paths_and_saved_pins() {
     let pinned = Target::File(first);
     prefs
         .pins
-        .insert(kuickey::settings::fingerprint("reu"), pinned.id());
+        .insert(shortcnt::settings::fingerprint("reu"), pinned.id());
     let hits = Search::run("REU", &prefs, &mut Matcher::default(), &[&catalog]);
     assert_eq!(hits.len(), 2);
     assert_eq!(hits[0].target, pinned);
