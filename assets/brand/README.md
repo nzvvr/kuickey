@@ -1,0 +1,36 @@
+# Shortcnt visual identity
+
+**Ocaso** is the Shortcnt brand palette. Use [palette.toml](palette.toml) for the exact sRGB values and [shortcnt-ocaso.png](shortcnt-ocaso.png) for the original curve and grain.
+
+<img src="shortcnt-ocaso.png" width="370" alt="Coral fades through violet and plum to a near-black base.">
+
+## Background and contrast
+
+| Color | Hex | Placement |
+| --- | --- | --- |
+| Coral | `#FFAC89` | Top edge, behind the dark title and language selector |
+| Violet | `#695183` | Soft transition below the coral |
+| Plum | `#281E38` | Middle, behind the white logo |
+| Aubergine | `#1D1728` | Lower area, behind messages and actions |
+| Night | `#15121C` | Bottom edge, behind the version |
+
+The original background is 988 × 828 px, twice the reference installer size of 494 × 414. Keep the coral at the top and the white wordmark in the dark area. Render the logo, labels and controls separately so the artwork can be reused across languages and platforms.
+
+## Logo
+
+| Surface | Full logo | Standalone icon |
+| --- | --- | --- |
+| Ocaso or dark | [White](shortcnt-mono-dark.svg) | [White keycap](shortcnt-keycap-mono-dark.svg) |
+| Light | [Ink](shortcnt-mono-light.svg) | [Ink keycap](shortcnt-keycap-mono-light.svg) |
+
+Keep the keycap interior transparent. Its top face, outline and lettering share one color. Reserve the gradient for backgrounds. The older violet and pink keycaps are design references.
+
+## GitHub
+
+The repository README uses the light and dark monochrome logos. For links shared outside GitHub, upload [shortcnt-social-preview.jpg](shortcnt-social-preview.jpg) under **Settings → General → Social preview**. The 1280 × 640 image uses the white logo over Ocaso.
+
+## Installer title and language
+
+Use **Instalador Shortcnt** in Spanish and **Shortcnt installer** in English on every platform. Keep the operating system and architecture in the package description. Show the version below the primary action.
+
+Place the title at the top left and the language selector beside the close button. List each language by its own name, **Español** and **English**. Use the same window for the initial action, progress and completion. Keep the monochrome logo centered above the message.

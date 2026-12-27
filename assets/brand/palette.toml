@@ -1,0 +1,19 @@
+# Shortcnt · Ocaso. All colors are sRGB.
+# The background runs from coral at the top to night at the bottom.
+[ocaso]
+coral = "#FFAC89"
+violet = "#695183"
+plum = "#281E38"
+aubergine = "#1D1728"
+night = "#15121C"
+
+[logo]
+on_dark = "#FFFFFF"
+on_light = "#101015"
+
+[installer]
+title = "#31212E"
+message = "#E3DFE9"
+version = "#B4AFC3"
+button = "#F8F7FB"
+button_label = "#1D1925"

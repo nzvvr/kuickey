@@ -8,13 +8,13 @@ fn logo(dark: bool) -> Arc<Image> {
     static DARK: LazyLock<Arc<Image>> = LazyLock::new(|| {
         Arc::new(Image::from_bytes(
             ImageFormat::Svg,
-            include_bytes!("../../assets/brand/shortcnt-dark.svg").to_vec(),
+            include_bytes!("../../assets/brand/shortcnt-mono-dark.svg").to_vec(),
         ))
     });
     static LIGHT: LazyLock<Arc<Image>> = LazyLock::new(|| {
         Arc::new(Image::from_bytes(
             ImageFormat::Svg,
-            include_bytes!("../../assets/brand/shortcnt-light.svg").to_vec(),
+            include_bytes!("../../assets/brand/shortcnt-mono-light.svg").to_vec(),
         ))
     });
     if dark { DARK.clone() } else { LIGHT.clone() }
