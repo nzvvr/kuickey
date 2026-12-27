@@ -125,14 +125,26 @@ impl Profile {
     ) -> io::Result<Self> {
         let dir = data_dir(local_app_data)?;
         let file = dir.join("config.toml");
+        let preferences = dir.join("preferences.toml");
         let first_run = !file.try_exists()?;
-        let (mut config, broken_config) = load_or_backup::<Settings>(&file)?;
-        let (prefs, broken_prefs) = load_or_backup::<Preferences>(&dir.join("preferences.toml"))?;
+        let (mut config, broken_config) = read_profile_file::<Settings>(&file)?;
+        let (prefs, broken_prefs) = read_profile_file::<Preferences>(&preferences)?;
+        // Read both files before making any repairs. Keep the originals at
+        // their paths until save replaces them, even on a failed write.
+        if broken_config {
+            backup_invalid(&file)?;
+        }
+        if broken_prefs {
+            backup_invalid(&preferences)?;
+        }
         if first_run && let Some(language) = initial_language() {
             config.language = language;
         }
         if first_run || broken_config {
             save(&file, &config)?;
+        }
+        if broken_prefs {
+            save(&preferences, &prefs)?;
         }
         Ok(Self {
             dir,
@@ -144,19 +156,21 @@ impl Profile {
     }
 }
 
-fn load_or_backup<T: DeserializeOwned + Default>(path: &Path) -> io::Result<(T, bool)> {
+fn read_profile_file<T: DeserializeOwned + Default>(path: &Path) -> io::Result<(T, bool)> {
     match load(path) {
         Ok(data) => Ok((data, false)),
-        Err(err) if err.kind() == io::ErrorKind::InvalidData => {
-            let stamp = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos();
-            fs::rename(path, path.with_extension(format!("invalid-{stamp}.toml")))?;
-            Ok((T::default(), true))
-        }
+        Err(err) if err.kind() == io::ErrorKind::InvalidData => Ok((T::default(), true)),
         Err(err) => Err(err),
     }
+}
+
+fn backup_invalid(path: &Path) -> io::Result<()> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    fs::copy(path, path.with_extension(format!("invalid-{stamp}.toml")))?;
+    Ok(())
 }
 
 pub fn save(path: &Path, value: &impl Serialize) -> io::Result<()> {
@@ -274,6 +288,35 @@ mod tests {
         assert!(config.is_dir());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn recovery_keeps_config_in_place_if_preferences_cannot_be_read() {
+        let base = std::env::temp_dir().join(format!("shortcnt-partial-{}", std::process::id()));
+        let dir = data_dir(&base).unwrap();
+        let config = dir.join("config.toml");
+        fs::write(&config, "hotkey = [").unwrap();
+        fs::create_dir(dir.join("preferences.toml")).unwrap();
+        assert!(Profile::open(&base).is_err());
+        let original = fs::read_to_string(config);
+        fs::remove_dir_all(base).unwrap();
+        assert_eq!(original.unwrap(), "hotkey = [");
+    }
+
+    #[test]
+    fn failed_repair_does_not_trigger_legacy_reimport() {
+        let base = std::env::temp_dir().join(format!("shortcnt-repair-{}", std::process::id()));
+        let dir = data_dir(&base).unwrap();
+        fs::create_dir(base.join("Kuickey")).unwrap();
+        fs::write(base.join("Kuickey/config.toml"), "start_at_login = true").unwrap();
+        fs::write(dir.join("config.toml"), "hotkey = [").unwrap();
+        fs::create_dir(dir.join("config.tmp")).unwrap();
+        assert!(Profile::open(&base).is_err());
+        fs::remove_dir(dir.join("config.tmp")).unwrap();
+        let repaired = Profile::open(&base).unwrap();
+        fs::remove_dir_all(base).unwrap();
+        assert!(repaired.recovered);
+        assert!(!repaired.config.start_at_login);
     }
 
     #[test]
