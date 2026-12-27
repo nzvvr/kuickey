@@ -2,6 +2,19 @@
 
 Shortcnt targets Windows 11 x64. Use the toolchain and Windows SDK described in the [build guide](README.md#build). Keep search logic in the portable library and Windows integration under `src/windows`.
 
+## Code layout
+
+| Area | Responsibility |
+| --- | --- |
+| `src/calculator.rs`, `catalog.rs`, `search.rs` | Evaluate expressions, index files and rank results. Keep these modules independent of GPUI and Win32. |
+| `src/engine.rs`, `settings.rs` | Apply background search updates and manage local profiles. |
+| `src/windows/mod.rs`, `worker.rs` | Coordinate panel state, background indexing, queries and icon loading. Keep blocking work off the rendering path. |
+| `src/windows/interaction.rs`, `rows.rs`, `view.rs` | Handle keyboard input and settings, prepare localized rows and render the cards. |
+| `src/windows/native.rs`, `placement.rs`, `shell.rs` | Manage the window, taskbar position, hotkey, tray and Windows Shell actions. |
+| `src/windows/hairline.rs`, `papirus.rs` | Render interface symbols and resolve application and file icons. |
+
+Keep module-specific tests alongside the Rust code. Use `tests/` for end-to-end search scenarios, performance checks and package tests. Include a regression test with a bug fix when practical.
+
 ## Brand assets
 
 The [Shortcnt artwork](assets/brand/) includes full logos and standalone keycaps. Use the gradient by default and the `mono` variants for single-color surfaces. Choose `dark` for a dark background and `light` for a light background. Keep the keycap interior transparent.
@@ -25,6 +38,8 @@ cargo test --locked --release --all-targets
 ```
 
 Commit `Cargo.lock` with dependency changes. For compiler upgrades, update `rust-toolchain.toml` and run the same checks. CI caches dependencies and runs `cargo audit` on pushes, pull requests and weekly. Investigate warnings and fix known vulnerabilities before releasing. To run the audit locally, install `cargo-audit` with `cargo install cargo-audit --locked`.
+
+Pin GitHub Actions to full commit hashes and record their release versions in comments. Windows CI verifies the portable archive and exercises installation, migration, reinstallation and removal on a disposable runner. Run the installer test only in a clean Windows profile because it writes to the Start menu and registry.
 
 ## Performance checks
 
