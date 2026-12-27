@@ -26,7 +26,13 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Could not read the package version' }
         $version = $metadata.packages[0].version
         # Windows version resources require four numbers, even for a prerelease.
-        $fileVersion = ($version -split '[-+]')[0] + '.0'
+        $revision = 65535
+        if ($version -match '-(alpha|beta|rc)\.(\d+)$') {
+            $number = [int]$Matches[2]
+            if ($number -gt 9999) { throw 'Prerelease number exceeds 9999' }
+            $revision = @{ alpha = 0; beta = 10000; rc = 20000 }[$Matches[1]] + $number
+        }
+        $fileVersion = ($version -split '[-+]')[0] + ".$revision"
         $source = (Get-Item -LiteralPath $binary).FullName
         & $makensis /V2 /WX /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DAPP_BINARY=$source" scripts/installer.nsi
         if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }

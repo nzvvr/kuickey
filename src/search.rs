@@ -7,7 +7,7 @@ use nucleo_matcher::{
     Matcher, Utf32Str,
     pattern::{AtomKind, CaseMatching, Normalization, Pattern},
 };
-use std::path::PathBuf;
+use std::{fmt::Write, path::PathBuf};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -90,7 +90,9 @@ pub struct Applications(pub Vec<(String, Target)>);
 impl SearchProvider for Applications {
     fn search(&self, search: &mut Search<'_>) {
         for (name, target) in &self.0 {
-            search.consider(name, || target.clone());
+            if let Some(base) = search.match_name(name) {
+                search.consider(name, base, &target.id(), target.is_app(), || target.clone());
+            }
         }
     }
 }
@@ -99,13 +101,24 @@ impl SearchProvider for FileCatalog {
         if search.query.is_empty() {
             return;
         }
-        for (path, folder) in &self.entries {
-            if let Some(name) = path.file_name() {
-                search.consider(&name.to_string_lossy(), || {
-                    if *folder {
-                        Target::Folder(path.clone())
+        let personalized = search.prefs.has_file_scores(&search.query_id);
+        let mut id = String::with_capacity(32);
+        for (parent, entries) in &self.folders {
+            for (file, entry) in entries {
+                let name = file.to_string_lossy();
+                let Some(base) = search.match_name(&name) else {
+                    continue;
+                };
+                if personalized {
+                    id.clear();
+                    write!(id, "{:032x}", u128::from_be_bytes(entry.id)).unwrap();
+                }
+                search.consider(&name, base, &id, false, || {
+                    let target = parent.join(file.as_ref());
+                    if entry.directory {
+                        Target::Folder(target)
                     } else {
-                        Target::File(path.clone())
+                        Target::File(target)
                     }
                 });
             }
@@ -168,26 +181,35 @@ impl<'a> Search<'a> {
         search.hits
     }
 
-    fn consider(&mut self, name: &str, target: impl FnOnce() -> Target) {
-        let Some(base) = self
-            .pattern
+    fn match_name(&mut self, name: &str) -> Option<u32> {
+        self.pattern
             .score(Utf32Str::new(name, &mut self.scratch), self.matcher)
-        else {
-            return;
-        };
-        let target = target();
-        let id = target.id();
-        let favorite = self.prefs.favorites.contains(&id);
-        let frequency = self.prefs.frequency(&id);
+    }
+
+    fn consider(
+        &mut self,
+        name: &str,
+        base: u32,
+        id: &str,
+        app: bool,
+        target: impl FnOnce() -> Target,
+    ) {
+        let frequency = self.prefs.frequency(id);
         let score = if self.query.is_empty() {
+            let favorite = self.prefs.favorites.contains(id);
             if !favorite && frequency == 0 {
                 return;
             }
             u32::from(favorite) * 1_000_000 + frequency.min(999_999)
-        } else if self.prefs.pins.get(&self.query_id) == Some(&id) {
+        } else if self
+            .prefs
+            .pins
+            .get(&self.query_id)
+            .is_some_and(|pin| pin == id)
+        {
             u32::MAX
         } else {
-            let app_bonus = if target.is_app() {
+            let app_bonus = if app {
                 if self.query.chars().count() <= 3 {
                     45
                 } else {
@@ -204,14 +226,17 @@ impl<'a> Search<'a> {
             base + app_bonus
                 + exact
                 + frequency.min(25)
-                + self.prefs.affinity(&id, &self.query_id).min(10) * 60
+                + self.prefs.affinity(id, &self.query_id).min(10) * 60
         };
-        if self.hits.len() == RESULT_LIMIT && score < self.hits[RESULT_LIMIT - 1].score {
-            return;
+        if self.hits.len() == RESULT_LIMIT {
+            let last = &self.hits[RESULT_LIMIT - 1];
+            if score < last.score || (score == last.score && name >= last.title.as_str()) {
+                return;
+            }
         }
         self.push(SearchResult {
             title: name.into(),
-            target,
+            target: target(),
             score,
         });
     }
@@ -237,8 +262,8 @@ mod tests {
                 .into(),
         );
         let mut files = FileCatalog::default();
-        files.entries.insert("WhatsApp export.txt".into(), false);
-        files.entries.insert("Informe".into(), true);
+        files.insert("WhatsApp export.txt".as_ref(), false);
+        files.insert("Informe".as_ref(), true);
         Search::run(
             query,
             p,

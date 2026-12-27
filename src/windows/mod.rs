@@ -17,6 +17,8 @@ use std::{collections::VecDeque, fs, path::PathBuf, sync::Arc, time::Instant};
 use windows::Win32::{Foundation::HWND, Globalization::GetUserDefaultUILanguage};
 use worker::{Index, Query, Request, Worker};
 
+const ICON_PAGE: usize = 14;
+
 enum Event {
     Toggle(Instant),
     Show,
@@ -330,19 +332,23 @@ impl Panel {
                 }
             }
             Event::Icon(target, image) => {
-                if self.icons.iter().any(|(key, _)| *key == target) {
+                if !self.visible
+                    || !self.hits.iter().any(|hit| hit.target == target)
+                    || self.icons.iter().any(|(key, _)| *key == target)
+                {
                     return;
                 }
-                if self.icons.len() >= 64
-                    && let Some((_, Some(old))) = self.icons.pop_front()
-                {
-                    cx.drop_image(old, Some(window));
-                }
-                let refresh = self.visible && self.hits.iter().any(|h| h.target == target);
                 self.icons.push_back((target, image));
-                if refresh {
-                    cx.notify();
-                }
+                self.trim_icons(2 * ICON_PAGE, window, cx);
+                cx.notify();
+            }
+        }
+    }
+
+    fn trim_icons(&mut self, limit: usize, window: &mut Window, cx: &mut Context<Self>) {
+        while self.icons.len() > limit {
+            if let Some((_, Some(old))) = self.icons.pop_front() {
+                cx.drop_image(old, Some(window));
             }
         }
     }
@@ -356,7 +362,7 @@ impl Panel {
             .hits
             .iter()
             .skip(start)
-            .take(14)
+            .take(ICON_PAGE)
             .filter(|hit| {
                 !matches!(hit.target, Target::Calculation(_))
                     && !self.icons.iter().any(|(k, _)| k == &hit.target)
@@ -364,7 +370,7 @@ impl Panel {
             .map(|hit| hit.target.clone())
             .collect();
         if !missing.is_empty() {
-            let _ = self.worker.icons.send(missing);
+            let _ = self.worker.icons.force_send(missing);
         }
     }
 
@@ -396,6 +402,8 @@ impl Panel {
             return;
         }
         self.visible = false;
+        let _ = self.worker.icons.force_send(Vec::new());
+        self.trim_icons(ICON_PAGE, window, cx);
         self.mode = Mode::Search;
         self.selected = 0;
         self.seq += 1;

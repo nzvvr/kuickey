@@ -9,8 +9,8 @@ use std::time::Instant;
 fn docs(n: usize) -> FileCatalog {
     let mut docs = FileCatalog::default();
     for i in 0..n {
-        docs.entries.insert(
-            format!("Documents/Reports/Informe de gastos {i:05}.pdf").into(),
+        docs.insert(
+            std::path::Path::new(&format!("Documents/Reports/Informe de gastos {i:05}.pdf")),
             false,
         );
     }
@@ -20,7 +20,7 @@ fn docs(n: usize) -> FileCatalog {
 #[test]
 fn search_names_and_bound_results() {
     let mut docs = docs(100);
-    docs.entries.insert("Projects/Reunión.docx".into(), false);
+    docs.insert("Projects/Reunión.docx".as_ref(), false);
     let mut matcher = Matcher::default();
     let run = |matcher: &mut Matcher, query: &str| {
         Search::run(
@@ -66,7 +66,7 @@ fn explicit_pin_can_override_a_calculator_constant() {
 }
 
 #[test]
-#[ignore = "manual timing of the matching loop, outside CI"]
+#[ignore = "run explicitly in the release profile"]
 fn latency_sample() {
     let docs = docs(10_000);
     let mut matcher = Matcher::default();
@@ -82,8 +82,27 @@ fn latency_sample() {
         times.push(start.elapsed());
     }
     times.sort_unstable();
+    assert!(times[94] < std::time::Duration::from_millis(50));
     println!(
         "10,000 synthetic file names, 100 queries, p95 {:?}",
         times[94]
     );
+}
+
+#[test]
+fn duplicate_names_keep_distinct_paths_and_saved_pins() {
+    let mut catalog = FileCatalog::default();
+    let first = std::path::Path::new("archive").join("Reunión.txt");
+    let second = std::path::Path::new("active").join("Reunión.txt");
+    catalog.insert(&first, false);
+    catalog.insert(&second, false);
+    let mut prefs = Preferences::default();
+    let pinned = Target::File(first);
+    prefs
+        .pins
+        .insert(kuickey::settings::fingerprint("reu"), pinned.id());
+    let hits = Search::run("REU", &prefs, &mut Matcher::default(), &[&catalog]);
+    assert_eq!(hits.len(), 2);
+    assert_eq!(hits[0].target, pinned);
+    assert_eq!(hits[1].target, Target::File(second));
 }

@@ -1,13 +1,20 @@
 use std::{
     collections::BTreeMap,
+    ffi::OsStr,
     fs,
     path::{Path, PathBuf},
 };
 
-/// A path is stored just once, with a flag distinguishing files from folders.
+pub(crate) struct Entry {
+    pub directory: bool,
+    // The same 128 bits used in preferences, calculated once per indexed path.
+    pub id: [u8; 16],
+}
+
+/// Siblings share one parent path.
 #[derive(Default)]
 pub struct FileCatalog {
-    pub entries: BTreeMap<PathBuf, bool>,
+    pub(crate) folders: BTreeMap<PathBuf, BTreeMap<Box<OsStr>, Entry>>,
     roots: Vec<PathBuf>,
 }
 
@@ -33,7 +40,7 @@ impl FileCatalog {
         roots.sort();
         for root in &roots {
             if root.is_absolute()
-                && !catalog.entries.contains_key(root)
+                && !catalog.roots.iter().any(|other| root.starts_with(other))
                 && regular_path(root)
                 && root.is_dir()
             {
@@ -42,6 +49,19 @@ impl FileCatalog {
             }
         }
         catalog
+    }
+
+    pub fn insert(&mut self, path: &Path, directory: bool) {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            return; // A volume root has no searchable name.
+        };
+        let entries = match self.folders.get_mut(parent) {
+            Some(entries) => entries,
+            None => self.folders.entry(parent.to_owned()).or_default(),
+        };
+        let hash = crate::settings::fingerprint_hash(&path.to_string_lossy());
+        let id = hash.as_bytes()[..16].try_into().unwrap();
+        entries.insert(name.into(), Entry { directory, id });
     }
 
     fn insert_tree(&mut self, path: &Path) {
@@ -54,7 +74,7 @@ impl FileCatalog {
             if directory && let Ok(entries) = fs::read_dir(&path) {
                 stack.extend(entries.flatten().map(|entry| entry.path()));
             }
-            self.entries.insert(path, directory);
+            self.insert(&path, directory);
         }
     }
 
@@ -63,9 +83,23 @@ impl FileCatalog {
         let Some(root) = self.roots.iter().find(|r| path.starts_with(r)) else {
             return;
         };
-        let directory = self.entries.remove(path).unwrap_or(false);
-        if directory {
-            self.entries.retain(|entry, _| !entry.starts_with(path));
+        if path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir)
+        {
+            return;
+        }
+        let mut directory = path == root;
+        if let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+            && let Some(entries) = self.folders.get_mut(parent)
+        {
+            directory |= entries.remove(name).is_some_and(|e| e.directory);
+            if entries.is_empty() {
+                self.folders.remove(parent);
+            }
+        }
+        if directory || self.folders.contains_key(path) {
+            self.folders.retain(|entry, _| !entry.starts_with(path));
         }
         if path
             .ancestors()
@@ -89,18 +123,31 @@ mod tests {
         fs::write(&file, "secret").unwrap();
         let mut catalog = FileCatalog::scan(&[sub.clone(), root.clone(), root.join("missing")]);
         assert_eq!(catalog.roots, vec![root.clone()]);
-        assert_eq!(catalog.entries.get(&file), Some(&false));
+        assert!(!catalog.folders[&sub][file.file_name().unwrap()].directory);
         let renamed = sub.join("other");
         fs::rename(&file, &renamed).unwrap();
         catalog.refresh(&file);
         catalog.refresh(&renamed);
-        assert!(!catalog.entries.contains_key(&file));
-        assert!(catalog.entries.contains_key(&renamed));
+        assert!(!catalog.folders[&sub].contains_key(file.file_name().unwrap()));
+        assert!(catalog.folders[&sub].contains_key(renamed.file_name().unwrap()));
         catalog.refresh(root.parent().unwrap());
-        assert_eq!(catalog.entries.len(), 3);
+        assert_eq!(catalog.folders.len(), 3);
         fs::remove_dir_all(&root).unwrap();
         catalog.refresh(&root);
-        assert!(catalog.entries.is_empty());
+        assert!(catalog.folders.is_empty());
+    }
+
+    #[test]
+    fn shared_parent_is_stored_once() {
+        let mut files = FileCatalog::default();
+        for i in 0..10_000 {
+            files.insert(
+                &Path::new("documents/project/reports").join(format!("{i}.pdf")),
+                false,
+            );
+        }
+        assert_eq!(files.folders.len(), 1);
+        assert_eq!(files.folders.values().next().unwrap().len(), 10_000);
     }
 
     #[cfg(unix)]
@@ -117,6 +164,6 @@ mod tests {
         let mut catalog = FileCatalog::scan(&[folder]);
         catalog.refresh(&link.join("secret.txt"));
         fs::remove_dir_all(base).unwrap();
-        assert_eq!(catalog.entries.len(), 1);
+        assert_eq!(catalog.folders.len(), 1);
     }
 }

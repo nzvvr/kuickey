@@ -22,7 +22,7 @@ pub enum Index {
 pub struct Worker {
     pub search: mpsc::Sender<Request>,
     pub index: mpsc::Sender<Index>,
-    pub icons: mpsc::Sender<Vec<Target>>,
+    pub icons: async_channel::Sender<Vec<Target>>,
     generation: Cell<u64>,
 }
 
@@ -38,7 +38,8 @@ impl Worker {
     pub fn start(ui: async_channel::Sender<Event>) -> Self {
         let (search, requests) = mpsc::channel();
         let (index, changes) = mpsc::channel();
-        let (icons, images) = mpsc::channel::<Vec<Target>>();
+        // Only the latest visible range needs shell icons.
+        let (icons, images) = async_channel::bounded::<Vec<Target>>(1);
         let worker = Self {
             search: search.clone(),
             index: index.clone(),
@@ -62,8 +63,11 @@ impl Worker {
             let Ok(_com) = shell::Apartment::init() else {
                 return;
             };
-            while let Ok(batch) = images.recv() {
-                for target in images.try_iter().last().unwrap_or(batch) {
+            while let Ok(batch) = images.recv_blocking() {
+                for target in batch {
+                    if !images.is_empty() {
+                        break;
+                    }
                     let icon = shell::icon(&target);
                     if icon_ui.try_send(Event::Icon(target, icon)).is_err() {
                         return;

@@ -93,7 +93,7 @@ mod tests {
         let mut engine = Engine::default();
         let files = || {
             let mut catalog = FileCatalog::default();
-            catalog.entries.insert("personal.docx".into(), false);
+            catalog.insert("personal.docx".as_ref(), false);
             catalog
         };
         let (_, hits) = engine

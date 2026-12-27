@@ -39,7 +39,7 @@ Ambas versiones comparten los ajustes y favoritos en `%LOCALAPPDATA%\Kuickey`. S
 
 ## Crear los paquetes desde el código fuente
 
-En Windows, instala Rust estable, las herramientas de C++ de Visual Studio y el SDK de Windows con `fxc.exe`. Para generar el instalador también necesitas [NSIS](https://nsis.sourceforge.io/) 3.10 o posterior. Desde la raíz del repositorio en Developer PowerShell, ejecuta `.\scripts\package.ps1 -Installer` para crear el ZIP y el instalador en `dist`. Si solo quieres el ZIP, omite `-Installer`.
+En Windows, instala Rust mediante rustup, las herramientas de C++ de Visual Studio y el SDK de Windows con `fxc.exe`. Rustup selecciona la versión del compilador indicada en `rust-toolchain.toml`. Para generar el instalador también necesitas [NSIS](https://nsis.sourceforge.io/) 3.10 o posterior. Desde la raíz del repositorio en Developer PowerShell, ejecuta `.\scripts\package.ps1 -Installer` para crear el ZIP y el instalador en `dist`. Si solo quieres el ZIP, omite `-Installer`.
 
 ## Datos y solución de problemas
 
@@ -86,6 +86,20 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 | CPU en reposo | Cercana al 0 % |
 | Apertura habitual | Percentil 95 inferior a 100 ms |
 | Actualización de búsqueda | Percentil 95 inferior a 50 ms |
+
+### Memoria durante dos horas
+
+Con Kuickey abierto y la indexación completa, usa un archivo de salida nuevo. El siguiente comando toma 120 muestras del proceso principal, una por minuto. Puedes seguir trabajando durante la medición.
+
+```powershell
+$csv = Join-Path $env:TEMP "kuickey-$([DateTime]::UtcNow.Ticks).csv"
+.\scripts\measure.ps1 -Seconds 7200 -IntervalSeconds 60 -SampleCsv $csv
+$csv
+```
+
+El CSV guarda los segundos transcurridos, la memoria privada residente y los bytes privados del proceso en MiB. Si usas el ZIP, omite `scripts\`. Para distinguir el coste del índice del consumo en reposo, repite el ensayo primero sin carpetas y luego con las mismas carpetas de uso habitual. Compara periodos equivalentes con el panel oculto al principio y al final. Un pico aislado no demuestra una fuga.
+
+La opción **soak** del flujo **Windows** en GitHub Actions realiza otra medición en una máquina virtual limpia con el panel oculto y sin carpetas personales. Descarga el artefacto `memory` para consultar `memory.csv` y `summary.json`. Las cifras de la máquina virtual y las de un escritorio de uso diario pueden variar.
 
 ### Pruebas funcionales
 

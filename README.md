@@ -2,7 +2,7 @@
 
 A keyboard launcher for Windows 11 x64, built with Rust and GPUI. Search apps and selected folders, or type a calculation and copy the answer. The launcher works locally without a network account.
 
-[Guía en español](docs/guia.md) · [MIT license](LICENSE)
+[Guía en español](docs/guia.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
 ## Try it
 
@@ -47,7 +47,7 @@ Remove `%LOCALAPPDATA%\Kuickey` separately if you want to erase preferences.
 
 ## Build
 
-Use stable Rust for `x86_64-pc-windows-msvc`, Visual Studio Build Tools with **Desktop development with C++**, and the Windows SDK including `fxc.exe`. GPUI uses Direct3D 11. See [GPUI on Windows](https://gpui.rs/docs/platforms/windows/).
+Install Rust through rustup for `x86_64-pc-windows-msvc`, Visual Studio Build Tools with **Desktop development with C++**, and the Windows SDK including `fxc.exe`. Rustup reads the compiler and component versions from [rust-toolchain.toml](rust-toolchain.toml). GPUI uses Direct3D 11. See [GPUI on Windows](https://gpui.rs/docs/platforms/windows/).
 
 Run in Developer PowerShell from the repository root.
 
@@ -60,13 +60,13 @@ Quit from the tray before replacing the executable. To check and package a relea
 ```powershell
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked --all-targets
+cargo test --locked --release --all-targets
 .\scripts\package.ps1
 ```
 
 The script writes `dist\kuickey-windows-x64.zip`. To also build `dist\kuickey-windows-x64-setup.exe`, install [NSIS](https://nsis.sourceforge.io/) 3.10 or later and run `.\scripts\package.ps1 -Installer`. The Windows workflow uploads the ZIP and the unsigned installer as separate artifacts. It checks silent installation, reinstallation and removal before uploading the installer. Updates are manual.
 
-The core tests also run on Linux via `cargo test --locked`. For a synthetic matching benchmark, run `cargo test --locked --release --test search latency_sample -- --ignored --nocapture`. Measure the complete application on Windows following the [validation guide](docs/guia.md#validación-en-windows).
+The core tests also run on Linux via `cargo test --locked`. See [performance checks](CONTRIBUTING.md#performance-checks) for synthetic benchmarks and the [validation guide](docs/guia.md#validación-en-windows) to measure the complete application on Windows.
 
 ## Development
 

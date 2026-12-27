@@ -101,10 +101,20 @@ pub struct Preferences {
 }
 
 pub fn fingerprint(text: &str) -> String {
-    blake3::hash(text.to_lowercase().trim().as_bytes()).to_hex()[..32].to_owned()
+    fingerprint_hash(text).to_hex()[..32].to_owned()
+}
+
+pub(crate) fn fingerprint_hash(text: &str) -> blake3::Hash {
+    blake3::hash(text.to_lowercase().trim().as_bytes())
 }
 
 impl Preferences {
+    pub(crate) fn has_file_scores(&self, query_id: &str) -> bool {
+        !self.usage.is_empty()
+            || self.pins.contains_key(query_id)
+            || self.choices.contains_key(query_id)
+    }
+
     pub fn opened(&mut self, id: &str, query: &str) {
         let count = self.usage.entry(id.to_owned()).or_default();
         *count = count.saturating_add(1);

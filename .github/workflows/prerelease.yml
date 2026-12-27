@@ -1,4 +1,4 @@
-name: Publish alpha
+name: Publish Kuickey
 on:
   workflow_run:
     workflows: [Windows]
@@ -7,17 +7,17 @@ on:
 permissions:
   actions: read
   contents: write
-concurrency: alpha-${{ github.event.workflow_run.head_sha }}
+concurrency: release-${{ github.event.workflow_run.head_sha }}
 
 jobs:
-  prerelease:
+  release:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - name: Match the tested commit to an unpublished alpha tag
+      - name: Match the tested commit to an unpublished version tag
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -29,7 +29,7 @@ jobs:
           version=$(gh api "$repo/contents/Cargo.toml?ref=$SHA" -H 'Accept: application/vnd.github.raw+json' |
             python3 -c 'import sys,tomllib; print(tomllib.load(sys.stdin.buffer)["package"]["version"])')
           tag="v$version"
-          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+$ ]] || exit 0
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || exit 0
           [[ "$BRANCH" == main || "$BRANCH" == "$tag" ]] || exit 0
           tags=$(gh api "$repo/tags?per_page=100" --paginate --jq ".[] | select(.commit.sha == \"$SHA\") | .name")
           grep -Fxq "$tag" <<< "$tags" || exit 0
@@ -54,10 +54,14 @@ jobs:
           zip=kuickey-windows-x64.zip
           unzip -tq "$zip"
           sha256sum "$setup" "$zip" > SHA256SUMS.txt
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --prerelease --latest=false --title "Kuickey $TAG" \
-            --notes-file - "$setup" "$zip" SHA256SUMS.txt <<'NOTES'
-          Versión de pruebas para **Windows 11 x64**. Los ejecutables aún no tienen firma digital.
+          flags=()
+          channel="Versión estable"
+          if [[ "$TAG" == *-* ]]; then
+            flags=(--prerelease --latest=false)
+            channel="Versión de pruebas"
+          fi
+          echo "$channel para **Windows 11 x64**. Los ejecutables aún no tienen firma digital." > notes.md
+          cat >> notes.md <<'NOTES'
 
           - Para **instalar**, ejecuta `kuickey-windows-x64-setup.exe` y abre Kuickey desde Inicio.
           - Para usar la **versión portable**, extrae `kuickey-windows-x64.zip` y ejecuta `kuickey.exe`.
@@ -67,3 +71,6 @@ jobs:
 
           Cierra Kuickey desde la bandeja antes de actualizar o desinstalar. Los ajustes y favoritos se conservan.
           NOTES
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag "${flags[@]}" --title "Kuickey $TAG" \
+            --notes-file notes.md "$setup" "$zip" SHA256SUMS.txt
