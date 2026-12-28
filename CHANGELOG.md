@@ -2,6 +2,12 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
+## 0.1.0-alpha.7
+
+- Added optional Alt + number shortcuts for visible search results, favorites and calculations. Enable quick selection in Settings.
+- Each key in a shortcut now has its own compact keycap. Key labels and result badges share the same text size.
+- Standardized launcher controls and status icons at 14 × 14 px. Papirus results keep their 26 × 26 px size.
+
 ## 0.1.0-alpha.6
 
 - The installer draws a soft shadow along its rounded edges, including on light desktops.
