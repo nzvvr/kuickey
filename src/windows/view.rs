@@ -1,7 +1,23 @@
 use super::hairline::{Icon, favorite_badge};
-use super::{Mode, Panel, placement, rows::Row};
+use super::{
+    Mode, Panel, placement,
+    rows::{Row, RowKind},
+};
 use gpui::{prelude::*, *};
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
+
+const SANS: &str = "Geist";
+const MONO: &str = "Geist Mono";
+
+pub(super) fn register_fonts(cx: &App) {
+    // GPUI can fall back to its system font stack if a face is unavailable.
+    let _ = cx.text_system().add_fonts(vec![
+        Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-Regular.ttf")),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-Medium.ttf")),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/Geist-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!("../../assets/fonts/GeistMono-Regular.ttf")),
+    ]);
+}
 
 fn logo(dark: bool) -> Arc<Image> {
     use std::sync::LazyLock;
@@ -27,6 +43,7 @@ struct Palette {
     text: u32,
     muted: u32,
     accent: u32,
+    pin_ink: u32,
     selected: u32,
     hover: u32,
     tile: u32,
@@ -40,6 +57,7 @@ impl Palette {
                 text: 0xf2f4f8,
                 muted: 0xa1a7b3,
                 accent: 0x73dfbc,
+                pin_ink: 0x73dfbc,
                 selected: 0x293c39,
                 hover: 0x252830,
                 tile: 0x30343b,
@@ -51,6 +69,7 @@ impl Palette {
                 text: 0x191e28,
                 muted: 0x606879,
                 accent: 0x087459,
+                pin_ink: 0x06644c,
                 selected: 0xe0f3ed,
                 hover: 0xf0f2f6,
                 tile: 0xe7ebf0,
@@ -66,9 +85,22 @@ fn badge(label: &'static str, p: Palette) -> Div {
         .bg(rgb(p.tile))
         .px(px(6.))
         .py(px(2.))
+        .font_family(MONO)
         .text_size(px(11.))
         .text_color(rgb(p.muted))
         .child(label)
+}
+
+fn result_badge() -> Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .h(px(22.))
+        .px(px(7.))
+        .rounded(px(6.))
+        .font_weight(FontWeight::MEDIUM)
+        .text_size(px(11.))
 }
 
 fn surface(p: Palette) -> Div {
@@ -176,7 +208,12 @@ impl Panel {
             .text_color(rgb(p.muted))
             .child(caption)
             .when(!rows.is_empty(), |d| {
-                d.child(format!("{} / {}", index + 1, rows.len()))
+                d.child(
+                    div()
+                        .font_family(MONO)
+                        .font_weight(FontWeight::NORMAL)
+                        .child(format!("{} / {}", index + 1, rows.len())),
+                )
             });
         let mut list = div()
             // Mouse-down state belongs to the displayed results. A refresh
@@ -252,6 +289,7 @@ impl Panel {
     ) -> Stateful<Div> {
         let revision = self.rows_revision;
         let mode = self.mode;
+        let calculation = matches!(row.kind, RowKind::Calculation);
         let current = move |panel: &Panel| {
             panel.visible
                 && !panel.choosing
@@ -263,6 +301,37 @@ impl Panel {
             img(image).size(px(26.)).into_any_element()
         } else {
             row.icon.render(tint, selected).into_any_element()
+        };
+        let detail = if mode == Mode::Search {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .when(row.favorite, |d| d.child(favorite_badge(tint)))
+                .when(row.pinned, |d| {
+                    d.child(
+                        result_badge()
+                            .bg(rgb(p.accent).opacity(0.10))
+                            .text_color(rgb(p.pin_ink))
+                            .gap(px(3.))
+                            .child(Icon::PIN.render(p.pin_ink, true).size(px(14.)))
+                            .child(self.tr("Pinned", "Fijado")),
+                    )
+                })
+                .child(
+                    result_badge()
+                        .bg(rgb(p.tile))
+                        .text_color(rgb(p.muted))
+                        .child(row.trailing),
+                )
+        } else {
+            div()
+                .text_color(rgb(tint))
+                .text_size(px(12.))
+                .when(matches!(row.kind, RowKind::Shortcut), |d| {
+                    d.font_family(MONO)
+                })
+                .child(row.trailing)
         };
         div()
             .id(("item", i))
@@ -291,11 +360,12 @@ impl Panel {
                     .flex_col()
                     .flex_1()
                     .min_w_0()
+                    .when(calculation, |d| d.font_family(MONO))
                     .child(
                         div()
                             .truncate()
                             .text_size(px(14.))
-                            .font_weight(FontWeight::MEDIUM)
+                            .when(!calculation, |d| d.font_weight(FontWeight::MEDIUM))
                             .child(row.label),
                     )
                     .when(!row.description.is_empty(), |d| {
@@ -308,17 +378,7 @@ impl Panel {
                         )
                     }),
             )
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .when(row.favorite, |d| d.child(favorite_badge(tint)))
-                    .text_color(rgb(tint))
-                    .text_size(px(12.))
-                    .child(row.trailing),
-            )
+            .child(detail.flex_none())
             .on_click(cx.listener(move |this, _, window, cx| match this.mode {
                 _ if !current(this) => (),
                 Mode::Search if this.pending.is_some() || i >= this.hits.len() => (),
@@ -425,7 +485,7 @@ impl Render for Panel {
         div()
             .size_full()
             .text_color(rgb(p.text))
-            .font_family("Segoe UI")
+            .font_family(SANS)
             .text_size(px(14.))
             .flex()
             .flex_col()

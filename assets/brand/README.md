@@ -25,6 +25,10 @@ The original background is 988 × 828 px, twice the reference installer size of 
 
 Keep the keycap interior transparent. Its top face, outline and lettering share one color. Reserve the gradient for backgrounds. The older violet and pink keycaps are design references.
 
+## Result badges
+
+Show the pinned state and the result type in separate badges. Use the accent color and pin icon for the pinned state and a neutral background for the type. Separate labels with spacing and avoid dots as dividers.
+
 ## GitHub
 
 The repository README uses the light and dark monochrome logos. For links shared outside GitHub, upload [shortcnt-social-preview.jpg](shortcnt-social-preview.jpg) under **Settings → General → Social preview**. The 1280 × 640 image uses the white logo over Ocaso.

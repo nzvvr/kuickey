@@ -7,7 +7,7 @@
 
 A keyboard launcher for Windows 11 x64, built with Rust and GPUI. Search apps and selected folders, or type a calculation and copy the answer. The launcher works locally without a network account.
 
-[Guía en español](docs/guia.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[Guía en español](docs/guia.md) &emsp; [Contributing](CONTRIBUTING.md) &emsp; [Changelog](CHANGELOG.md) &emsp; [MIT license](LICENSE)
 
 ## Try it
 
@@ -38,6 +38,8 @@ Try `vsc` for Visual Studio Code or `ws` for WhatsApp. Select your preferred mat
 Search matches names using ordered, possibly noncontiguous letters. Apps come from the Start menu, the App Paths registry keys and Windows packaged apps. Files are matched by name under the folders you enable. The catalog lives in memory. Shortcnt watches those folders for changes and skips reparse points, including junctions and some cloud placeholders.
 
 Shortcnt embeds [Hairline UI](https://github.com/Hairline-UI/hairline-icons) icons for the search bar, actions, settings and favorites. Both the code and the Hairline icons use the [MIT license](LICENSE).
+
+The launcher and installer embed [Geist and Geist Mono](https://github.com/vercel/geist-font/tree/v1.10.0) under the SIL Open Font License 1.1. They load the fonts privately, so you can use them offline without installing fonts in Windows. Both packages include `Geist-OFL.txt` beside `shortcnt.exe`.
 
 Search results use a local selection of [Papirus](https://github.com/PapirusDevelopmentTeam/papirus-icon-theme) icons for recognized apps, folders and common file types. Shortcnt uses the Windows icon when a match is unavailable. Both packages ship the original SVG files, credits and GPLv3 license in a separate `papirus` folder beside `shortcnt.exe`.
 

@@ -7,9 +7,17 @@ use shortcnt::{
 };
 use std::sync::Arc;
 
+pub(super) enum RowKind {
+    Standard,
+    Calculation,
+    Shortcut,
+}
+
 pub(super) struct Row {
+    pub(super) kind: RowKind,
     pub(super) icon: Icon,
     pub(super) favorite: bool,
+    pub(super) pinned: bool,
     pub(super) label: String,
     pub(super) description: String,
     pub(super) trailing: String,
@@ -18,6 +26,7 @@ pub(super) struct Row {
 
 impl Panel {
     fn setting_row(&self, item: Setting) -> Row {
+        let shortcut = matches!(item, Setting::Hotkey) && self.mode != Mode::Capture;
         let system = self.tr("System", "Sistema");
         let yes = self.tr("On", "Sí");
         let no = self.tr("Off", "No");
@@ -83,8 +92,14 @@ impl Panel {
             ),
         };
         Row {
+            kind: if shortcut {
+                RowKind::Shortcut
+            } else {
+                RowKind::Standard
+            },
             icon,
             favorite: false,
+            pinned: false,
             label,
             description: String::new(),
             trailing: detail.to_string(),
@@ -148,8 +163,10 @@ impl Panel {
                 .map(|action| {
                     let (icon, label) = self.action_name(action);
                     Row {
+                        kind: RowKind::Standard,
                         icon,
                         favorite: false,
+                        pinned: false,
                         label: label.into(),
                         description: String::new(),
                         trailing: String::new(),
@@ -179,22 +196,23 @@ impl Panel {
                             _ => String::new(),
                         };
                         let id = hit.target.id();
-                        let mut trailing = String::new();
-                        if pinned == Some(&id) {
-                            trailing.push_str(self.tr("Pinned  ·  ", "Fijado  ·  "));
-                        }
-                        trailing.push_str(kind);
                         let image = self
                             .icons
                             .iter()
                             .find(|(key, _)| *key == hit.target)
                             .and_then(|(_, image)| image.clone());
                         Row {
+                            kind: if matches!(hit.target, Target::Calculation(_)) {
+                                RowKind::Calculation
+                            } else {
+                                RowKind::Standard
+                            },
                             icon,
                             favorite: self.prefs.favorites.contains(&id),
+                            pinned: pinned == Some(&id),
                             label: hit.title.clone(),
                             description,
-                            trailing,
+                            trailing: kind.into(),
                             image,
                         }
                     })

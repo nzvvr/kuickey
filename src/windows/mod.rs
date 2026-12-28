@@ -62,6 +62,7 @@ pub fn run() {
     };
     install_panic_log(profile.dir.join("last-panic.log"));
     gpui_platform::application().run(move |cx| {
+        view::register_fonts(cx);
         gpui_base::init(cx);
         let options = WindowOptions {
             kind: WindowKind::PopUp,
