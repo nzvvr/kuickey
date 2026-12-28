@@ -28,7 +28,7 @@ pub(super) struct Row {
 impl Panel {
     fn setting_row(&self, item: Setting) -> Row {
         let kind = match item {
-            Setting::Hotkey => RowKind::Shortcut,
+            Setting::Hotkey | Setting::AgentsHotkey => RowKind::Shortcut,
             Setting::QuickSelect => RowKind::QuickSelect,
             _ => RowKind::Standard,
         };
@@ -38,8 +38,13 @@ impl Panel {
         let (icon, label, detail) = match item {
             Setting::Hotkey => (
                 Icon::KEYBOARD,
-                self.tr("Global shortcut", "Atajo global").into(),
+                self.tr("Launcher shortcut", "Atajo del buscador").into(),
                 self.config.hotkey.as_str(),
+            ),
+            Setting::AgentsHotkey => (
+                Icon::KEYBOARD,
+                self.tr("Agents shortcut", "Atajo de agentes").into(),
+                self.config.agents_hotkey.as_str(),
             ),
             Setting::QuickSelect => (
                 Icon::KEYBOARD,
@@ -154,6 +159,7 @@ impl Panel {
 
     pub(super) fn rows(&self) -> Vec<Row> {
         match self.mode {
+            Mode::Agents => vec![],
             Mode::Settings | Mode::Capture => self
                 .options()
                 .into_iter()

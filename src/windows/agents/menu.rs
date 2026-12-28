@@ -1,0 +1,596 @@
+use super::{Context, Panel, Status, Window, agents};
+use crate::platform::hairline::Icon;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Menu {
+    Commands,
+    Slash,
+    Projects,
+    Form,
+    History,
+    Session,
+    Provider,
+    Accounts,
+    Models,
+    Effort,
+    Speed,
+    Approval,
+    Pending,
+    Question,
+    Status,
+}
+#[derive(Clone)]
+pub(super) enum Action {
+    None,
+    Back,
+    Open(Menu),
+    Move(bool, isize),
+    New,
+    Resume(usize),
+    Select(Option<usize>),
+    Add,
+    Edit(usize),
+    Save,
+    Remove,
+    Propose(bool),
+    Connect,
+    CancelLogin,
+    Logout,
+    Refresh,
+    Install,
+    Model(usize),
+    Effort(String),
+    Fast(bool),
+    Ask(bool),
+    Send,
+    Stop,
+    Question(usize),
+    Answer(String),
+}
+pub(super) struct Row {
+    pub title: String,
+    pub sub: String,
+    pub detail: String,
+    pub action: Action,
+    pub selected: bool,
+    pub icon: Icon,
+}
+impl Row {
+    fn new(label: impl Into<String>, icon: Icon, action: Action) -> Self {
+        Self {
+            title: label.into(),
+            icon,
+            action,
+            sub: String::new(),
+            detail: String::new(),
+            selected: false,
+        }
+    }
+    fn detail(mut self, text: impl Into<String>) -> Self {
+        self.detail = text.into();
+        self
+    }
+    fn sub(mut self, text: impl Into<String>) -> Self {
+        self.sub = text.into();
+        self
+    }
+    fn selected(mut self, selected: bool) -> Self {
+        self.selected = selected;
+        self
+    }
+}
+
+impl Panel {
+    pub(super) fn agent_heading(&self, menu: Menu) -> &'static str {
+        match menu {
+            Menu::Commands => self.tr("Commands and context", "Comandos y contexto"),
+            Menu::Slash | Menu::Session => self.tr("Session settings", "Ajustes de sesión"),
+            Menu::Projects => self.tr("Projects", "Proyectos"),
+            Menu::Form => self.tr("Project settings", "Configurar proyecto"),
+            Menu::History => self.tr("Chats", "Conversaciones"),
+            Menu::Provider => self.tr("Provider", "Proveedor"),
+            Menu::Accounts => self.tr("Provider settings", "Configuración de proveedores"),
+            Menu::Models => self.tr("Model", "Modelo"),
+            Menu::Effort => self.tr("Reasoning", "Esfuerzo"),
+            Menu::Speed => self.tr("Speed", "Velocidad"),
+            Menu::Approval => self.tr("Clarifications", "Aclaraciones"),
+            Menu::Pending => self.tr("Pending questions", "Preguntas pendientes"),
+            Menu::Question => self.tr("Codex is asking", "Pregunta de Codex"),
+            Menu::Status => self.tr("Status", "Estado"),
+        }
+    }
+    pub(super) fn effort_label(&self, value: &str) -> String {
+        match value {
+            "low" => self.tr("Low", "Bajo"),
+            "medium" => self.tr("Medium", "Medio"),
+            "high" => self.tr("High", "Alto"),
+            "xhigh" => self.tr("Very high", "Muy alto"),
+            "minimal" => self.tr("Minimal", "Mínimo"),
+            "none" => self.tr("None", "Ninguno"),
+            _ => value,
+        }
+        .to_owned()
+    }
+    pub(super) fn agent_rows(&self) -> Vec<Row> {
+        use Action::*;
+        let a = &self.agents;
+        let b = &a.book;
+        let chat = b.chat();
+        let rpc = &a.rpc;
+        let model = rpc.model(chat);
+        let folder = Icon::FOLDER;
+        let gear = Icon::SETTINGS;
+        let chat_icon = Icon::CHAT;
+        let provider = Icon::CODEX;
+        let read = self.tr("Read only", "Solo lectura");
+        let propose = self.tr("Suggest changes", "Proponer cambios");
+        let speed = if chat.fast {
+            self.tr("Fast", "Rápida")
+        } else {
+            self.tr("Standard", "Estándar")
+        };
+        let effort = chat
+            .effort
+            .as_deref()
+            .or_else(|| model.and_then(|m| m.default_effort.as_deref()));
+        let Some(menu) = a.menu() else { return vec![] };
+        match menu {
+            Menu::Commands | Menu::Slash => {
+                let rows = if menu == Menu::Commands {
+                    vec![
+                        Row::new("@proyecto", folder, Open(Menu::Projects))
+                            .detail(self.tr("Choose project", "Elegir proyecto")),
+                        Row::new("@agente", provider, Open(Menu::Provider))
+                            .detail(self.tr("Provider and model", "Proveedor y modelo")),
+                        Row::new("@nuevo", Icon::PLUS, New)
+                            .detail(self.tr("New chat", "Nuevo chat")),
+                        Row::new("@chats", chat_icon, Open(Menu::History))
+                            .detail(self.tr("Chat history", "Historial")),
+                        Row::new("@pendientes", chat_icon, Open(Menu::Pending))
+                            .detail(rpc.questions.len().to_string()),
+                        Row::new("@contexto", Icon::SHIELD, Open(Menu::Status))
+                            .detail(self.tr("Permissions", "Permisos")),
+                    ]
+                } else {
+                    vec![
+                        Row::new("/estado", Icon::LANGUAGE, Open(Menu::Status)),
+                        Row::new("/modelo", provider, Open(Menu::Provider)),
+                        Row::new("/razonamiento", gear, Open(Menu::Effort)),
+                        Row::new("/velocidad", Icon::BOLT, Open(Menu::Speed)),
+                    ]
+                };
+                let prefix = agents::command(&chat.draft)
+                    .map(|(i, _, _)| chat.draft[i..].to_lowercase())
+                    .unwrap_or_default();
+                rows.into_iter()
+                    .filter(|r| r.title.starts_with(&prefix))
+                    .collect()
+            }
+            Menu::Projects => {
+                let mut rows = vec![Row::new(
+                    self.tr("Create new project", "Crear nuevo proyecto"),
+                    Icon::ADD_FOLDER,
+                    Add,
+                )];
+                for (i, p) in b.projects.iter().enumerate() {
+                    rows.push(
+                        Row::new(&p.name, folder, Select(Some(i)))
+                            .sub(p.path.display().to_string())
+                            .detail(if p.propose { propose } else { read })
+                            .selected(chat.project.as_ref() == Some(&p.path)),
+                    );
+                }
+                rows.push(
+                    Row::new(
+                        self.tr("No project", "Sin proyecto"),
+                        chat_icon,
+                        Select(Option::None),
+                    )
+                    .sub(self.tr(
+                        "Chat without a folder",
+                        "Conversación sin acceso a carpetas",
+                    ))
+                    .selected(chat.project.is_none()),
+                );
+                rows
+            }
+            Menu::Form => {
+                let Some(p) = &a.edit else { return vec![] };
+                let mut rows = vec![
+                    Row::new(read, Icon::SHIELD, Propose(false)).selected(!p.propose),
+                    Row::new(propose, Icon::PEN, Propose(true))
+                        .sub(self.tr("Text suggestions only", "Solo propuestas en texto"))
+                        .selected(p.propose),
+                    Row::new(
+                        self.tr("Save and open project", "Guardar y abrir proyecto"),
+                        folder,
+                        Save,
+                    ),
+                ];
+                if b.projects.iter().any(|v| v.path == p.path) {
+                    rows.push(Row::new(
+                        self.tr("Remove from list", "Quitar de la lista"),
+                        Icon::TRASH,
+                        Remove,
+                    ))
+                }
+                rows
+            }
+            Menu::History => b
+                .chats
+                .iter()
+                .enumerate()
+                .rev()
+                .filter(|(_, c)| !c.empty())
+                .map(|(i, c)| {
+                    let label = c
+                        .messages
+                        .first()
+                        .map_or(c.draft.as_str(), |m| m.question.as_str());
+                    Row::new(
+                        label.chars().take(90).collect::<String>(),
+                        chat_icon,
+                        Resume(i),
+                    )
+                    .selected(i == b.active)
+                    .detail(
+                        c.project
+                            .as_ref()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_default(),
+                    )
+                })
+                .collect(),
+            Menu::Session => vec![
+                Row::new(self.tr("Model", "Modelo"), provider, Open(Menu::Provider))
+                    .detail(model.map_or("Codex", |m| &m.name)),
+                Row::new(self.tr("Reasoning", "Esfuerzo"), gear, Open(Menu::Effort))
+                    .detail(self.effort_label(effort.unwrap_or("Auto"))),
+                Row::new(self.tr("Speed", "Velocidad"), Icon::BOLT, Open(Menu::Speed))
+                    .detail(speed),
+            ],
+            Menu::Provider => vec![
+                Row::new(
+                    "OpenAI",
+                    provider,
+                    Open(if rpc.status == Status::Ready {
+                        Menu::Models
+                    } else {
+                        Menu::Accounts
+                    }),
+                )
+                .detail("Codex"),
+                Row::new(
+                    self.agent_heading(Menu::Accounts),
+                    gear,
+                    Open(Menu::Accounts),
+                ),
+            ],
+            Menu::Accounts => match rpc.status {
+                Status::Ready => vec![
+                    Row::new(
+                        self.tr("Refresh models", "Actualizar modelos"),
+                        provider,
+                        Refresh,
+                    ),
+                    Row::new(
+                        self.tr("Sign out of ChatGPT", "Cerrar sesión de ChatGPT"),
+                        Icon::STARTUP,
+                        Logout,
+                    ),
+                ],
+                Status::Offline => vec![
+                    Row::new(
+                        self.tr("Retry Codex connection", "Reintentar conexión con Codex"),
+                        provider,
+                        Connect,
+                    ),
+                    Row::new(
+                        self.tr("Install Codex CLI", "Instalar Codex CLI"),
+                        Icon::OPEN,
+                        Install,
+                    ),
+                ],
+                Status::SignedOut => vec![Row::new(
+                    self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
+                    provider,
+                    Connect,
+                )],
+                Status::WaitingForLogin => vec![Row::new(
+                    self.tr("Cancel sign-in", "Cancelar inicio de sesión"),
+                    Icon::STOP,
+                    CancelLogin,
+                )],
+                _ => vec![Row::new(
+                    self.tr("Connecting to Codex…", "Conectando con Codex…"),
+                    provider,
+                    None,
+                )],
+            },
+            Menu::Models => rpc
+                .models
+                .iter()
+                .enumerate()
+                .map(|(i, m)| {
+                    Row::new(&m.name, provider, Model(i))
+                        .selected(model.is_some_and(|v| v.id == m.id))
+                })
+                .collect(),
+            Menu::Effort => model
+                .into_iter()
+                .flat_map(|m| &m.efforts)
+                .map(|e| {
+                    Row::new(self.effort_label(e), gear, Effort(e.clone()))
+                        .selected(effort == Some(e.as_str()))
+                })
+                .collect(),
+            Menu::Speed => {
+                let mut rows = vec![
+                    Row::new(self.tr("Standard", "Estándar"), Icon::BOLT, Fast(false))
+                        .selected(!chat.fast),
+                ];
+                if model.is_some_and(|m| m.fast) {
+                    rows.push(
+                        Row::new(self.tr("Fast", "Rápida"), Icon::BOLT, Fast(true))
+                            .selected(chat.fast),
+                    )
+                }
+                rows
+            }
+            Menu::Approval => vec![
+                Row::new(self.tr("Ask me", "Pregúntame"), Icon::SHIELD, Ask(true))
+                    .selected(chat.ask),
+                Row::new(
+                    self.tr("Use judgment", "Usar criterio"),
+                    Icon::SHIELD,
+                    Ask(false),
+                )
+                .selected(!chat.ask)
+                .sub(self.tr(
+                    "Read-only access stays in place",
+                    "Se mantiene el acceso de solo lectura",
+                )),
+            ],
+            Menu::Pending => rpc
+                .questions
+                .iter()
+                .map(|q| Row::new(&q.prompt, chat_icon, Question(q.chat)))
+                .collect(),
+            Menu::Question => a
+                .question()
+                .into_iter()
+                .flat_map(|q| q.choices.iter())
+                .map(|s| Row::new(s, chat_icon, Answer(s.clone())))
+                .collect(),
+            Menu::Status => vec![
+                Row::new(read, folder, Open(Menu::Projects)).detail(
+                    b.project()
+                        .map(|p| p.path.display().to_string())
+                        .unwrap_or_default(),
+                ),
+                Row::new("Codex", provider, Open(Menu::Accounts))
+                    .detail(model.map_or("ChatGPT", |m| &m.name)),
+            ],
+        }
+    }
+    pub(super) fn agent_action(
+        &mut self,
+        action: Action,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use Action::*;
+        if matches!(action, None) {
+            return;
+        }
+        let es = self.es;
+        let a = &mut self.agents;
+        let menu = a.menu();
+        if matches!(menu, Some(Menu::Commands | Menu::Slash))
+            && !matches!(action, Back)
+            && let Some((start, _, _)) = agents::command(&a.book.chat().draft)
+        {
+            a.book.chat_mut().draft.truncate(start);
+        }
+        a.error = Option::None;
+        let old = a.book.active;
+        let save = matches!(
+            action,
+            Save | Remove | Select(_) | Send | Model(_) | Effort(_) | Fast(_) | Ask(_) | New
+        );
+        let mut close = true;
+        match action {
+            None => return,
+            Back => {
+                a.menus.pop();
+                close = false;
+            }
+            Open(m) => {
+                if matches!(m, Menu::Commands | Menu::Session | Menu::Approval)
+                    || matches!(menu, Some(Menu::Commands | Menu::Slash))
+                {
+                    a.menus.clear();
+                }
+                if menu != Some(m) {
+                    a.menus.push(m)
+                }
+                close = false;
+            }
+            Move(horizontal, delta) => {
+                if !a.book.navigate(horizontal, delta) {
+                    return;
+                }
+            }
+            New => a.book.new_chat(),
+            Resume(i) => a.book.active = i,
+            Select(i) => a
+                .book
+                .switch_project(i.map(|i| a.book.projects[i].path.clone())),
+            Add => {
+                self.choose_agent_folder(cx);
+                return;
+            }
+            Edit(i) => {
+                let p = a.book.projects[i].clone();
+                self.edit_agent_project(p, window, cx);
+                return;
+            }
+            Propose(enabled) => {
+                if let Some(p) = &mut a.edit {
+                    p.propose = enabled
+                }
+                close = false
+            }
+            Save => {
+                let Some(mut project) = a.edit.clone() else {
+                    return;
+                };
+                project.name = a.name.read(cx).value().trim().to_owned();
+                if project.name.is_empty()
+                    || a.book.projects.iter().any(|p| {
+                        p.path != project.path && p.name.eq_ignore_ascii_case(&project.name)
+                    })
+                {
+                    a.error = Some(
+                        if es {
+                            "Elige un nombre único"
+                        } else {
+                            "Choose a unique name"
+                        }
+                        .into(),
+                    );
+                    cx.notify();
+                    return;
+                }
+                let path = project.path.clone();
+                if let Some(p) = a.book.projects.iter_mut().find(|p| p.path == path) {
+                    *p = project
+                } else {
+                    a.book.projects.push(project)
+                }
+                a.book.switch_project(Some(path));
+            }
+            Remove => {
+                if let Some(project) = &a.edit
+                    && let Some(i) = a.book.projects.iter().position(|p| p.path == project.path)
+                {
+                    if a.book
+                        .chats
+                        .iter()
+                        .any(|c| c.running && c.project.as_ref() == Some(&project.path))
+                    {
+                        a.error = Some(
+                            if es {
+                                "Hay una tarea en curso"
+                            } else {
+                                "Task in progress"
+                            }
+                            .into(),
+                        );
+                        cx.notify();
+                        return;
+                    }
+                    a.book.remove_project(i);
+                }
+                a.menus.pop();
+                close = false;
+            }
+            Connect => {
+                if a.rpc.status == Status::Offline {
+                    self.connect_agents();
+                    cx.notify();
+                    return;
+                }
+                a.rpc.login()
+            }
+            CancelLogin => {
+                if a.rpc.status == Status::WaitingForLogin {
+                    self.connect_agents();
+                    cx.notify();
+                    return;
+                }
+            }
+            Install => {
+                cx.open_url("https://developers.openai.com/codex/cli/");
+                return;
+            }
+            Logout => {
+                if a.book.chats.iter().any(|c| c.running) {
+                    a.error = Some(
+                        if es {
+                            "Hay una tarea en curso"
+                        } else {
+                            "Task in progress"
+                        }
+                        .into(),
+                    );
+                    close = false;
+                } else {
+                    a.rpc.logout()
+                }
+            }
+            Refresh => a.rpc.refresh(),
+            Model(i) => {
+                if let Some(model) = a.rpc.models.get(i) {
+                    a.book.chat_mut().change_model(model)
+                }
+            }
+            Effort(value) => a.book.chat_mut().effort = Some(value),
+            Fast(enabled) => a.book.chat_mut().fast = enabled,
+            Ask(ask) => a.book.chat_mut().ask = ask,
+            Question(i) => {
+                a.book.active = i;
+                a.book.chat_mut().selected = a.book.chat().messages.len().saturating_sub(1);
+                a.menus = vec![Menu::Question];
+                close = false
+            }
+            Answer(text) => {
+                a.rpc.answer(old, &text);
+                close = a.question().is_none();
+            }
+            Stop => a.rpc.stop(&mut a.book, old),
+            Send => {
+                if a.question().is_some() {
+                    a.menus = vec![Menu::Question];
+                    close = false;
+                } else if a.rpc.status != Status::Ready {
+                    a.menus = vec![Menu::Accounts];
+                    close = false;
+                } else if a.book.chat().project.as_ref().is_some_and(|p| !p.is_dir()) {
+                    a.error = Some(
+                        if es {
+                            "Carpeta no disponible"
+                        } else {
+                            "Folder unavailable"
+                        }
+                        .into(),
+                    );
+                } else if !a.book.chat().draft.trim().is_empty()
+                    && !a.book.chat().running
+                    && !a.rpc.start(&mut a.book)
+                {
+                    a.error = Some(
+                        if es {
+                            "Selecciona un modelo disponible"
+                        } else {
+                            "Select an available model"
+                        }
+                        .into(),
+                    );
+                    a.menus = vec![Menu::Provider];
+                    close = false;
+                }
+            }
+        }
+        if close {
+            a.menus.clear()
+        }
+        a.reset_list();
+        a.flush();
+        a.sync(window, cx);
+        if save {
+            a.persist(&self.dir);
+        }
+        cx.notify();
+    }
+}

@@ -8,6 +8,8 @@ Shortcnt targets Windows 11 x64. Use the toolchain and Windows SDK described in 
 | --- | --- |
 | `src/calculator.rs`, `catalog.rs`, `search.rs` | Evaluate expressions, index files and rank results. Keep these modules independent of GPUI and Win32. |
 | `src/engine.rs`, `settings.rs` | Apply background search updates and manage local profiles. |
+| `src/agents/` | Store Shortcnt conversations and projects, handle Codex protocol messages and manage the local CLI process. |
+| `src/windows/agents/` | Render the GPUI composer and menus, route keyboard actions and present pending questions. |
 | `src/launch.rs` | Track pending launches across focus changes and record successful choices. |
 | `src/windows/mod.rs`, `worker.rs` | Coordinate panel state, background indexing, queries and icon loading. Keep blocking work off the rendering path. |
 | `src/windows/interaction.rs`, `rows.rs`, `view.rs` | Handle keyboard input and settings, prepare localized rows and render the cards. |
@@ -17,6 +19,8 @@ Shortcnt targets Windows 11 x64. Use the toolchain and Windows SDK described in 
 | `scripts/installer.nsi`, `scripts/package.ps1` | Package the x64 launcher, run setup and manage per-user registration, upgrades and uninstallation. |
 
 Keep module-specific tests alongside the Rust code. Use `tests/` for end-to-end search scenarios, performance checks and package tests. Include a regression test with a bug fix when practical.
+
+To check the installed Codex CLI, run `cargo test --locked --test codex_cli -- --ignored`. The test uses a temporary profile, reads the account status and lists models. It never starts a model turn. Protocol unit tests use local messages and run without the CLI.
 
 ## Brand assets
 

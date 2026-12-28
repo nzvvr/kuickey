@@ -27,6 +27,7 @@ pub enum Language {
 #[serde(default)]
 pub struct Settings {
     pub hotkey: String,
+    pub agents_hotkey: String,
     pub quick_select: bool,
     pub theme: Theme,
     pub language: Language,
@@ -38,6 +39,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             hotkey: "Alt+Space".into(),
+            agents_hotkey: String::new(),
             quick_select: false,
             theme: Theme::System,
             language: Language::System,
@@ -139,8 +141,12 @@ impl Profile {
         if broken_prefs {
             backup_invalid(&preferences)?;
         }
-        if first_run && let Some(language) = initial_language() {
-            config.language = language;
+        if first_run {
+            // Existing profiles keep their launcher shortcut, including the legacy default.
+            config.hotkey.clear();
+            if let Some(language) = initial_language() {
+                config.language = language;
+            }
         }
         if first_run || broken_config {
             save(&file, &config)?;
@@ -246,6 +252,7 @@ mod tests {
         let base = std::env::temp_dir().join(format!("shortcnt-language-{}", std::process::id()));
         let profile = Profile::open_with_language(&base, || Some(Language::Es)).unwrap();
         assert_eq!(profile.config.language, Language::Es);
+        assert!(profile.config.hotkey.is_empty() && profile.config.agents_hotkey.is_empty());
         let reopened = Profile::open_with_language(&base, || Some(Language::En)).unwrap();
         assert_eq!(reopened.config.language, Language::Es);
         fs::remove_dir_all(base).unwrap();
@@ -377,6 +384,8 @@ mod tests {
         fs::write(&file, "hotkey = 'Ctrl+Space'").unwrap();
         let previous = load::<Settings>(&file).unwrap();
         assert_eq!(previous.hotkey, "Ctrl+Space");
+        assert!(previous.agents_hotkey.is_empty());
+        settings.agents_hotkey = "Ctrl+Shift+A".into();
         assert!(!previous.quick_select);
         settings.quick_select = true;
         settings.folders.push(PathBuf::from(r"C:\Mis fotos"));

@@ -24,7 +24,7 @@ Both versions use the same settings. On a fresh installation, choose which folde
 
 | Shortcut | Action |
 | --- | --- |
-| Alt + Space | Show or hide the panel at the bottom center of the active monitor, above the taskbar |
+| Launcher shortcut, e.g. Alt + Space | Show or hide the panel at the bottom center of the active monitor, above the taskbar |
 | Up / Down | Select a result or setting |
 | Enter | Open, copy the calculation or apply a setting |
 | Alt + number | Run the visible result with that shortcut when quick selection is enabled |
@@ -32,9 +32,9 @@ Both versions use the same settings. On a fresh installation, choose which folde
 | Ctrl + , | Open Settings |
 | Esc | Go back or hide the launcher |
 
-If another launcher owns the shortcut, pick a different combination in Settings. Press Ctrl or Alt together with a letter, digit or Space. Shift is optional. The tray menu opens Settings even when the hotkey is unavailable. Use it to refresh the catalog or quit.
+Choose the launcher and agent shortcuts independently in Settings. A fresh profile leaves both unassigned. Upgrades preserve the existing launcher shortcut. Press Ctrl or Alt together with a letter, digit or Space. Shift is optional. Use Backspace or Delete during capture to clear a binding. Both panels are accessible from the tray.
 
-Enable **Quick selection** in Settings to open a result directly. For example, press **Alt + 2** to open the row marked `Alt+2`. The shortcuts follow the visible rows as you scroll and skip the global hotkey. Digits alone still type normally. Quick selection is off by default (`quick_select = false` in `config.toml`).
+Enable **Quick selection** in Settings to open a result directly. For example, press **Alt + 2** to open the row marked `Alt+2`. The shortcuts follow the visible rows as you scroll and skip both global hotkeys. Digits alone still type normally. Quick selection is off by default (`quick_select = false` in `config.toml`).
 
 Try `vsc` for Visual Studio Code or `ws` for WhatsApp. Select your preferred match and press Enter. Repeated choices affect ranking. For a permanent first result, use **Pin for this query**. **Add to favorites** controls the empty search screen independently. Only favorite and frequently used applications appear there.
 
@@ -48,11 +48,23 @@ Search results use a local selection of [Papirus](https://github.com/PapirusDeve
 
 The calculator supports `+ - * / ^`, parentheses, postfix percentages, decimal points or commas, `pi`, `e`, `sqrt`, `cbrt`, `abs`, `round`, `exp`, `ln`, `log` (base 10), `log2`, and trigonometric and inverse trigonometric functions in radians. Try `200*15%`, `12*3` and `sin(pi/2)`. Results use floating-point arithmetic. Incomplete or invalid expressions don't produce a calculator row.
 
+## Agents (in development)
+
+Install [Codex CLI](https://developers.openai.com/codex/cli/) separately and make sure `codex --version` works in a new terminal. Restart Shortcnt if the installation changed PATH. Right-click the tray icon, choose **Agents** and select **Sign in with ChatGPT**. Finish in your browser and reopen the panel. You can set **Agents shortcut** in Settings. Opening the launcher alone never starts Codex.
+
+Use **+** or `@` for projects, chats and pending questions. Type `/` for session settings. Select the model button to choose a provider, model, reasoning effort and supported speed. This initial integration supports OpenAI through Codex. The available models come from the [Codex app server](https://learn.chatgpt.com/docs/app-server). Access and usage limits depend on your account.
+
+Press Enter to send and Shift + Enter for a new line. Use Ctrl + N to start a chat. When the composer is empty, Left and Right switch chats and Up and Down switch messages. Hold Alt with the arrows while editing. Hiding the panel keeps work running. Quitting Shortcnt interrupts unfinished turns.
+
+Agent conversations use the network. Messages and relevant project context may be sent to OpenAI. Choose **No project** for a conversation without a project environment. Project sessions request read-only access. **Suggest changes** requests a textual diff. Review it before applying any changes yourself.
+
 ## Local settings
 
 Settings are saved immediately under `%LOCALAPPDATA%\Shortcnt`. Quit before editing TOML by hand.
 
-- `config.toml` contains the hotkey, theme, language, startup preference and selected folder paths.
+- `config.toml` contains `hotkey`, `agents_hotkey`, theme, language, startup preference and selected folder paths.
+- `agents.json` contains local project paths, conversation text, drafts and thread IDs in plain text. Signing out keeps the local messages. Shortcnt does not import chats from other clients.
+- `codex/` is the separate Codex profile used for authentication and session data. Keep it private. To remove all agent data, sign out in provider settings, quit Shortcnt, then remove this folder and `agents.json`.
 - `preferences.toml` contains favorites, per-query pins and selection counts keyed by hashes. Hashes are identifiers, not encryption. Clear learned preferences in Settings to keep only explicit favorites and pins.
 - `last-panic.log` records the most recent Rust panic after the profile opens. It contains the version, Unix timestamp, thread type and source location. It omits queries and personal paths.
 - `timings.csv` is written only if the process starts with `SHORTCNT_BENCH` set. It contains operation names and durations in microseconds.

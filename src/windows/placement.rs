@@ -40,9 +40,27 @@ pub(crate) fn bottom_center(w: i32, h: i32, dpi_x: u32, dpi_y: u32) -> PanelRect
     }
 }
 
+pub(crate) fn agent_panel(w: i32, h: i32, x: u32, _y: u32) -> PanelRect {
+    let width = (960 * x as i32 / 96).min(w).max(1);
+    // Agent cards include their own bottom gap so the scrim reaches the taskbar.
+    PanelRect {
+        width,
+        x: (w - width) / 2,
+        y: 0,
+        height: h.max(1),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_panel_keeps_the_composer_centered_in_the_work_area() {
+        let r = agent_panel(1920, 1032, 144, 144);
+        assert_eq!((r.x, r.y, r.width, r.height), (240, 0, 1440, 1032));
+        assert_eq!(agent_panel(800, 620, 96, 96).width, 800);
+    }
 
     #[test]
     fn results_grow_by_row_until_the_list_scrolls() {

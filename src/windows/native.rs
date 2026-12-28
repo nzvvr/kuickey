@@ -79,7 +79,7 @@ pub fn error(text: &str) {
 
 pub struct Native {
     hwnd: HWND,
-    key: Option<(Hotkey, i32)>,
+    keys: [Option<(Hotkey, i32)>; 2],
     shape: RefCell<(Vec<Bounds<Pixels>>, f32)>,
 }
 impl Native {
@@ -96,7 +96,7 @@ impl Native {
         tray(hwnd, NIM_ADD);
         Self {
             hwnd,
-            key: None,
+            keys: [None, None],
             shape: RefCell::default(),
         }
     }
@@ -157,18 +157,30 @@ impl Native {
         }
     }
 
-    pub fn register(&mut self, text: &str) -> bool {
+    pub fn register(&mut self, text: &str, agents: bool) -> bool {
+        if text.is_empty() {
+            if let Some((_, id)) = self.keys[usize::from(agents)].take() {
+                unsafe {
+                    let _ = UnregisterHotKey(Some(self.hwnd), id);
+                }
+            }
+            return true;
+        }
         let Some(key) = Hotkey::parse(text) else {
             return false;
         };
-        if self.key.as_ref().is_some_and(|(old, _)| *old == key) {
+        if self.keys[usize::from(!agents)]
+            .as_ref()
+            .is_some_and(|(old, _)| *old == key)
+        {
+            return false;
+        }
+        let slot = &mut self.keys[usize::from(agents)];
+        if slot.as_ref().is_some_and(|(old, _)| *old == key) {
             return true;
         }
-        let id = if matches!(self.key, Some((_, 1))) {
-            2
-        } else {
-            1
-        };
+        let base = if agents { 3 } else { 1 };
+        let id = base + i32::from(slot.as_ref().is_some_and(|(_, n)| *n == base));
         let mut flags = MOD_NOREPEAT;
         if key.alt {
             flags |= MOD_ALT
@@ -183,11 +195,34 @@ impl Native {
             if RegisterHotKey(Some(self.hwnd), id, flags, key.key.into()).is_err() {
                 return false;
             }
-            if let Some((_, old)) = self.key.replace((key, id)) {
+            if let Some((_, old)) = slot.replace((key, id)) {
                 let _ = UnregisterHotKey(Some(self.hwnd), old);
             }
         }
         true
+    }
+    pub fn question(&self, es: bool) {
+        let mut data = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: self.hwnd,
+            uID: 1,
+            uFlags: NIF_INFO,
+            ..Default::default()
+        };
+        for (dest, src) in data.szInfoTitle.iter_mut().zip("Shortcnt".encode_utf16()) {
+            *dest = src
+        }
+        let message = if es {
+            "Codex espera tu respuesta"
+        } else {
+            "Codex needs your input"
+        };
+        for (dest, src) in data.szInfo.iter_mut().zip(message.encode_utf16()) {
+            *dest = src
+        }
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
     }
     pub fn is_foreground(&self) -> bool {
         unsafe { GetForegroundWindow() == self.hwnd }
@@ -197,7 +232,7 @@ impl Native {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
     }
-    pub fn show(&self) {
+    pub fn show(&self, agents: bool) {
         unsafe {
             let monitor = MonitorFromWindow(GetForegroundWindow(), MONITOR_DEFAULTTOPRIMARY);
             let mut info = MONITORINFO {
@@ -208,12 +243,12 @@ impl Native {
                 let rect = info.rcWork;
                 let (mut x, mut y) = (96, 96);
                 let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y);
-                let panel = super::placement::bottom_center(
-                    rect.right - rect.left,
-                    rect.bottom - rect.top,
-                    x,
-                    y,
-                );
+                let layout = if agents {
+                    super::placement::agent_panel
+                } else {
+                    super::placement::bottom_center
+                };
+                let panel = layout(rect.right - rect.left, rect.bottom - rect.top, x, y);
                 let _ = SetWindowPos(
                     self.hwnd,
                     Some(HWND_TOPMOST),
@@ -233,8 +268,8 @@ impl Drop for Native {
     fn drop(&mut self) {
         tray(self.hwnd, NIM_DELETE);
         unsafe {
-            if let Some((_, id)) = self.key {
-                let _ = UnregisterHotKey(Some(self.hwnd), id);
+            for (_, id) in self.keys.iter().flatten() {
+                let _ = UnregisterHotKey(Some(self.hwnd), *id);
             }
             let _ = RemoveWindowSubclass(self.hwnd, Some(callback), 1);
         }
@@ -280,12 +315,19 @@ fn menu(hwnd: HWND) {
         let labels = if SPANISH.get() {
             [
                 "Abrir Shortcnt",
+                "Agentes",
                 "Configuración",
                 "Actualizar índice",
                 "Salir",
             ]
         } else {
-            ["Open Shortcnt", "Settings", "Refresh index", "Quit"]
+            [
+                "Open Shortcnt",
+                "Agents",
+                "Settings",
+                "Refresh index",
+                "Quit",
+            ]
         };
         for (i, label) in labels.iter().enumerate() {
             let _ = AppendMenuW(menu, MF_STRING, i + 1, &HSTRING::from(*label));
@@ -307,9 +349,10 @@ fn menu(hwnd: HWND) {
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         match selected {
             1 => send(Event::Show),
-            2 => send(Event::Settings),
-            3 => send(Event::Refresh),
-            4 => send(Event::Quit),
+            2 => send(Event::Agents),
+            3 => send(Event::Settings),
+            4 => send(Event::Refresh),
+            5 => send(Event::Quit),
             _ => (),
         }
     }
@@ -325,10 +368,12 @@ unsafe extern "system" fn callback(
 ) -> LRESULT {
     match msg {
         WM_HOTKEY if w.0 == 1 || w.0 == 2 => send(Event::Toggle(Instant::now())),
+        WM_HOTKEY if w.0 == 3 || w.0 == 4 => send(Event::ToggleAgents),
         WM_CLOSE => send(Event::Hide),
         SHOW => send(Event::Show),
         TRAY => match l.0 as u32 {
             WM_LBUTTONUP => send(Event::Show),
+            NIN_BALLOONUSERCLICK => send(Event::Agents),
             WM_RBUTTONUP => menu(hwnd),
             _ => (),
         },

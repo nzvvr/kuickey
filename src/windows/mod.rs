@@ -1,3 +1,4 @@
+mod agents;
 mod hairline;
 mod interaction;
 mod native;
@@ -35,6 +36,10 @@ const ICON_PAGE: usize = 14;
 
 enum Event {
     Toggle(Instant),
+    Agents,
+    ToggleAgents,
+    AgentPacket(u64, Result<serde_json::Value, std::io::ErrorKind>),
+    AgentFolder(Result<Option<Vec<PathBuf>>, ()>),
     Show,
     Hide,
     Settings,
@@ -138,6 +143,7 @@ fn install_panic_log(path: PathBuf) {
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Mode {
+    Agents,
     Search,
     Actions,
     Settings,
@@ -146,6 +152,7 @@ enum Mode {
 struct Panel {
     _events: Task<()>,
     native: native::Native,
+    agents: agents::Agents,
     dir: PathBuf,
     config: Settings,
     prefs: Arc<Preferences>,
@@ -192,6 +199,7 @@ impl Panel {
         let _ = worker.index.send(Index::Apps);
         worker.folders(config.folders.clone());
         let input = cx.new(|cx| InputState::new(window, cx));
+        let agents = agents::Agents::new(window, cx);
         // InputState binds arrows, Enter and Escape itself. Route launcher
         // shortcuts before the editor's bindings, preserving IME composition.
         let weak = cx.weak_entity();
@@ -201,6 +209,8 @@ impl Panel {
                     && !this.choosing
                     && !key.keystroke.is_modifier_key()
                     && !this.input.read(cx).is_composing()
+                    && !this.agents.input.read(cx).is_composing()
+                    && !this.agents.name.read(cx).is_composing()
                     && key.input_preference != InputPreference::CharacterInput
                 {
                     this.key(key, window, cx);
@@ -256,6 +266,7 @@ impl Panel {
         });
         let mut this = Self {
             _events: events,
+            agents,
             native,
             dir,
             worker,
@@ -292,7 +303,8 @@ impl Panel {
         if this.config.start_at_login && shell::set_startup(true).is_err() {
             this.write_error();
         }
-        let registered = this.native.register(&this.config.hotkey);
+        let registered = this.native.register(&this.config.hotkey, false)
+            & this.native.register(&this.config.agents_hotkey, true);
         if !registered {
             this.hotkey_error();
         }
@@ -361,19 +373,43 @@ impl Panel {
 
     fn event(&mut self, event: Event, window: &mut Window, cx: &mut Context<Self>) {
         match event {
-            Event::Show | Event::Settings | Event::Toggle(_) | Event::Hide if self.choosing => (),
-            Event::Toggle(_) if self.mode == Mode::Capture => {
-                // Windows delivers the currently registered combination as
-                // WM_HOTKEY instead of a normal key press.
-                self.status = None;
+            Event::Show
+            | Event::Settings
+            | Event::Toggle(_)
+            | Event::ToggleAgents
+            | Event::Agents
+            | Event::Hide
+                if self.choosing => {}
+            Event::AgentPacket(epoch, packet) => self.agent_packet(epoch, packet, window, cx),
+            Event::AgentFolder(result) => self.agent_folder(result, window, cx),
+            Event::Agents => self.show_agents(window, cx),
+            Event::ToggleAgents | Event::Toggle(_) if self.mode == Mode::Capture => {
+                let agents = matches!(
+                    self.options().get(self.cursor),
+                    Some(interaction::Setting::AgentsHotkey)
+                );
+                if agents == matches!(event, Event::ToggleAgents) {
+                    self.status = None;
+                } else {
+                    self.hotkey_error();
+                }
                 self.switch(Mode::Settings, window, cx);
             }
+            Event::ToggleAgents if self.visible && self.mode == Mode::Agents => {
+                self.hide(window, cx)
+            }
+            Event::ToggleAgents => self.show_agents(window, cx),
             Event::FoldersChosen(result) => self.folders_chosen(result, window, cx),
             Event::Show => self.show(false, Instant::now(), window, cx),
             Event::Settings => self.show(true, Instant::now(), window, cx),
-            Event::Toggle(t) if !self.visible => self.show(false, t, window, cx),
+            Event::Toggle(t) if !self.visible || self.mode == Mode::Agents => {
+                self.show(false, t, window, cx)
+            }
             Event::Toggle(_) | Event::Hide => self.hide(window, cx),
-            Event::Quit => cx.quit(),
+            Event::Quit => {
+                self.agents.persist(&self.dir);
+                cx.quit()
+            }
             Event::ShellFinished(launch, ok) => {
                 if ok && self.launches.record_success(&launch, &mut self.prefs) {
                     self.save_preferences();
@@ -491,7 +527,10 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         self.visible = true;
-        self.native.show();
+        if self.mode == Mode::Agents {
+            self.agents.persist(&self.dir);
+        }
+        self.native.show(false);
         self.appearance(window, cx);
         let _ = self.worker.index.send(Index::Opened);
         self.switch(
@@ -509,6 +548,9 @@ impl Panel {
     fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.visible {
             return;
+        }
+        if self.mode == Mode::Agents {
+            self.agents.persist(&self.dir);
         }
         self.visible = false;
         self.rows_revision += 1;

@@ -22,7 +22,33 @@ macro_rules! icon {
     };
 }
 
+macro_rules! agent_icon {
+    ($name:literal) => {{
+        let mask = include_bytes!(concat!("../../assets/agents/", $name, ".svg"));
+        Icon {
+            outline: mask,
+            solid: mask,
+        }
+    }};
+}
 impl Icon {
+    pub(super) const PLUS: Self = agent_icon!("plus");
+    pub(super) const CHAT: Self = agent_icon!("chat");
+    pub(super) const PEN: Self = agent_icon!("pen");
+    pub(super) const MORE: Self = agent_icon!("more");
+    pub(super) const BOLT: Self = Icon {
+        outline: include_bytes!("../../assets/agents/bolt.svg"),
+        solid: include_bytes!("../../assets/agents/bolt-solid.svg"),
+    };
+    pub(super) const TICK: Self = agent_icon!("tick");
+    pub(super) const STOP: Self = agent_icon!("stop");
+    pub(super) const CODEX: Self = agent_icon!("codex");
+    pub(super) const DOWN: Self = agent_icon!("down");
+    pub(super) const RIGHT: Self = agent_icon!("right");
+    pub(super) const ARROW_UP: Self = agent_icon!("arrow-up");
+    pub(super) const ARROW_DOWN: Self = agent_icon!("arrow-down");
+    pub(super) const ARROW_RIGHT: Self = agent_icon!("arrow-right");
+
     pub(super) const SEARCH: Self = icon!("search");
     pub(super) const SETTINGS: Self = icon!("settings");
     pub(super) const BACK: Self = icon!("arrow-left");
@@ -59,7 +85,11 @@ fn hairline_assets_render_visible_masks_at_the_display_size() {
 
     let renderer = SvgRenderer::new(Arc::new(()));
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/hairline");
-    for (dir, width) in [(root.clone(), 20), (root.join("16"), 16)] {
+    for (dir, width) in [
+        (root.clone(), 20),
+        (root.join("16"), 16),
+        (root.join("../agents"), 20),
+    ] {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_none_or(|ext| ext != "svg") {

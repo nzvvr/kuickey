@@ -233,7 +233,7 @@ impl Panel {
             ),
             Mode::Search => self.tr("Results", "Resultados"),
             Mode::Actions => self.tr("Actions", "Acciones"),
-            Mode::Settings | Mode::Capture => self.tr("Preferences", "Preferencias"),
+            Mode::Agents | Mode::Settings | Mode::Capture => self.tr("Preferences", "Preferencias"),
         };
         let section = div()
             .flex()
@@ -374,12 +374,15 @@ impl Panel {
                 .text_color(rgb(tint))
                 .text_size(px(12.));
             match row.kind {
-                RowKind::Shortcut if mode == Mode::Capture => detail
+                RowKind::Shortcut if mode == Mode::Capture && selected => detail
                     .child(self.tr("Press", "Pulsa"))
                     .child(keycap("Ctrl", p))
                     .child(self.tr("or", "o"))
                     .child(keycap("Alt", p))
                     .child(self.tr("with another key", "junto con otra tecla")),
+                RowKind::Shortcut if row.trailing.is_empty() => {
+                    detail.child(self.tr("Unassigned", "Sin asignar"))
+                }
                 RowKind::Shortcut => shortcut(&row.trailing, p),
                 RowKind::QuickSelect => detail
                     .child(shortcut(self.tr("Alt+number", "Alt+número"), p))
@@ -448,7 +451,7 @@ impl Panel {
                     this.cursor = i;
                     this.setting(window, cx);
                 }
-                Mode::Capture => (),
+                Mode::Agents | Mode::Capture => (),
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -516,7 +519,7 @@ impl Panel {
                 .hits
                 .get(self.selected)
                 .map(|hit| self.action_name(hit.primary_action()).1),
-            Mode::Capture => None,
+            Mode::Agents | Mode::Capture => None,
             Mode::Actions | Mode::Settings => Some(self.tr("Select", "Elegir")),
         };
         if let Some(label) = label {
@@ -530,7 +533,10 @@ impl Panel {
 }
 
 impl Render for Panel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.mode == Mode::Agents {
+            return self.agent_view(window, cx);
+        }
         let p = Palette::new(self.dark);
         self.rendered_keys = self.number_keys();
         let rows = self.rows();

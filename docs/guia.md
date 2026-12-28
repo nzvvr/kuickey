@@ -12,7 +12,7 @@ Descarga uno de los dos archivos de la sección **Assets** en [GitHub Releases](
 Si Windows muestra «Windows protegió su PC», [SmartScreen](https://learn.microsoft.com/es-es/windows/apps/package-and-deploy/smartscreen-reputation) puede estar avisando de que aún no reconoce al editor o al archivo. Para comprobar la descarga, compara el resultado de `Get-FileHash .\shortcnt-windows-x64-setup.exe -Algorithm SHA256` con la línea del instalador en `SHA256SUMS.txt` de esa misma versión. La coincidencia verifica la integridad del archivo respecto al listado. No acredita al editor. Si el valor difiere o Defender identifica una amenaza, detén la instalación.
 
 1. Ejecuta `shortcnt-windows-x64-setup.exe` y elige **Español** o **English** arriba a la derecha. Pulsa **Instalar Shortcnt**. Cuando termine, pulsa **Abrir Shortcnt** o ábrelo desde Inicio. La instalación se guarda en `%LOCALAPPDATA%\Programs\Shortcnt` sin pedir permisos de administrador. Los perfiles nuevos usan el idioma elegido. Los existentes conservan su preferencia. Si prefieres la versión portable, extrae `shortcnt-windows-x64.zip` en una carpeta estable y ejecuta `shortcnt.exe`.
-2. Elige el atajo en Configuración. Si Flow Launcher ya usa Alt + Espacio, puedes conservarlo durante las pruebas y asignar otra combinación a Shortcnt. Usa Ctrl o Alt y una letra, un número o Espacio. También puedes incluir Mayús.
+2. Elige **Atajo del buscador** y **Atajo de agentes** en Configuración. En una instalación nueva ambos quedan sin asignar. Al actualizar se conserva tu atajo del buscador. Elige una combinación de Ctrl o Alt con una letra, un número o Espacio. También puedes incluir Mayús. Para desactivar un atajo, selecciónalo, pulsa Enter y luego Retroceso o Supr.
 3. Baja hasta las carpetas sugeridas. Pulsa Enter sobre las que quieras incluir o elige **Añadir carpetas de búsqueda**. Todas están desactivadas al empezar. Las subcarpetas se incluyen automáticamente salvo enlaces y puntos de reanálisis.
 4. Pulsa Esc para ir a la búsqueda. Puedes volver a Configuración con Ctrl + coma o desde el icono de la bandeja. Los ajustes se guardan al cambiarlos.
 
@@ -26,7 +26,7 @@ Shortcnt usa los iconos de Papirus para las aplicaciones que reconoce, las carpe
 
 | Escribe o pulsa | Qué ocurre |
 | --- | --- |
-| Alt + Espacio | Muestra u oculta el panel en la parte inferior del monitor activo, centrado sobre la barra de tareas |
+| Atajo del buscador, por ejemplo Alt + Espacio | Muestra u oculta el panel en la parte inferior del monitor activo, centrado sobre la barra de tareas |
 | `ws` | Busca WhatsApp si está instalado |
 | `vsc` | Busca Visual Studio Code |
 | `informe` | Busca aplicaciones, nombres de archivos y carpetas |
@@ -40,11 +40,34 @@ Shortcnt usa los iconos de Papirus para las aplicaciones que reconoce, las carpe
 
 Si varias aplicaciones coinciden con `ws`, selecciona WhatsApp y pulsa Enter. Shortcnt aprende de tus elecciones. Para asegurar que siempre quede primero para esa búsqueda, utiliza **Fijar para esta búsqueda**. Los favoritos aparecen también cuando el campo está vacío.
 
-Para abrir un resultado directamente, pulsa **Ctrl + coma**, activa **Selección rápida** con Enter y vuelve con Esc. Si junto a WhatsApp aparece `Alt+2`, pulsa **Alt + 2** para abrirlo. Las teclas se reasignan a las filas visibles al desplazarte y se omite el atajo global. Los números solos se escriben normalmente, incluso en `mp3` o `12*3`. La opción viene desactivada y se guarda en `config.toml` como `quick_select`.
+Para abrir un resultado directamente, pulsa **Ctrl + coma**, activa **Selección rápida** con Enter y vuelve con Esc. Si junto a WhatsApp aparece `Alt+2`, pulsa **Alt + 2** para abrirlo. Las teclas se reasignan a las filas visibles al desplazarte y se omiten los dos atajos globales. Los números solos se escriben normalmente, incluso en `mp3` o `12*3`. La opción viene desactivada y se guarda en `config.toml` como `quick_select`.
 
 El menú de acciones permite copiar rutas, abrir la ubicación y ejecutar aplicaciones compatibles como administrador. Windows gestiona la elevación de privilegios. Shortcnt funciona con permisos de usuario.
 
 La calculadora admite coma y punto decimal, potencias con `^`, raíces, porcentajes, logaritmos y trigonometría en radianes. El porcentaje funciona como división por cien. Para sumar un 15 % a 200 escribe `200*(1+15%)`.
+
+## Agentes en la versión de desarrollo
+
+1. Instala [Codex CLI](https://developers.openai.com/codex/cli/) y comprueba en una terminal nueva que `codex --version` responde. Reinicia Shortcnt si cambió el PATH. El buscador y la calculadora funcionan sin Codex.
+2. Haz clic derecho en el icono de la bandeja y elige **Agentes**. Selecciona **Iniciar sesión con ChatGPT**, completa el proceso en el navegador y abre otra vez Agentes. Shortcnt usa un perfil de Codex propio. El acceso y los límites de uso dependen de tu cuenta.
+3. Puedes conversar **Sin proyecto** o abrir **Proyectos → Crear nuevo proyecto**, elegir una carpeta y guardar el nombre. Elige **Solo lectura** o **Proponer cambios** para pedir una propuesta en texto. Ambos modos solicitan acceso de solo lectura. Al quitar un proyecto de la lista, la carpeta permanece en el disco.
+4. Escribe una consulta y pulsa Enter. Mayús + Enter añade una línea. Puedes ocultar el panel y seguir usando el buscador mientras Codex responde. Si Codex solicita una aclaración, el atajo de agentes abre la última pregunta pendiente. Elige una opción o escribe tu respuesta. Al salir de Shortcnt se interrumpen las tareas en curso.
+
+| Acceso | Acción |
+| --- | --- |
+| `+` o `@` | Abrir comandos y contexto |
+| `@nuevo` o Ctrl + N | Empezar otra conversación |
+| `@proyecto`, `@chats`, `@pendientes` | Elegir un proyecto, volver a un chat o responder una pregunta |
+| `@agente`, `@contexto` | Elegir proveedor y modelo o revisar permisos |
+| `/estado`, `/modelo`, `/razonamiento`, `/velocidad` | Consultar o ajustar la sesión según las opciones del modelo |
+| ← y → | Cambiar de chat con el campo vacío |
+| ↑ y ↓ | Cambiar de mensaje con el campo vacío o recorrer un menú |
+| Alt + flecha | Navegar sin perder el borrador |
+| Esc | Volver o esconder el panel |
+
+**Privacidad.** El buscador sigue siendo local. Al usar Agentes, Codex puede enviar tus mensajes y contexto del proyecto a OpenAI. Shortcnt guarda las conversaciones, las rutas de proyectos y los borradores en texto sin cifrar en `%LOCALAPPDATA%\Shortcnt\agents.json`. Codex gestiona la sesión y sus propios datos en `%LOCALAPPDATA%\Shortcnt\codex`. Los chats de otras aplicaciones quedan fuera de este historial.
+
+Para eliminar los datos locales de Agentes, entra en **Modelo → Proveedor → Configuración de proveedores**, cierra la sesión de ChatGPT, sal de Shortcnt y borra `agents.json` y la carpeta `codex` de ese perfil. Cerrar sesión por sí solo conserva los mensajes locales.
 
 ## Actualizar o desinstalar
 
@@ -72,7 +95,7 @@ rustup target add i686-pc-windows-msvc
 - Shortcnt guarda los ajustes en `%LOCALAPPDATA%\Shortcnt\config.toml` y las preferencias en `preferences.toml`. El índice de archivos se reconstruye en memoria. No se indexa el contenido de los documentos.
 - **Borrar preferencias aprendidas** conserva tus favoritos y fijaciones manuales. Para borrar todos los datos, desactiva el inicio automático, sal desde la bandeja y elimina la carpeta local de Shortcnt. Si migraste desde Kuickey, elimina también su carpeta de datos para evitar que vuelva a importarse.
 - Si una aplicación nueva no aparece, utiliza **Actualizar índice** en la bandeja. Revisa también los permisos de las carpetas. Los archivos de nube marcados como puntos de reanálisis pueden quedar excluidos.
-- Al abrir una aplicación se oculta el panel. Vuelve a pulsar Alt + Espacio para comprobar que responde. Si necesitas reiniciar Shortcnt, revisa si `shortcnt.exe` sigue en el Administrador de tareas. Si se produjo un fallo interno de Rust, `%LOCALAPPDATA%\Shortcnt\last-panic.log` guarda la versión, la hora Unix, el tipo de hilo y la ubicación en el código. El archivo se reemplaza con cada fallo y no contiene búsquedas ni rutas personales. Si falta o la hora no coincide, busca `shortcnt.exe` en el Visor de eventos de Windows, en **Registros de Windows → Aplicación**. Anota el módulo con errores y el código de excepción.
+- Al abrir una aplicación se oculta el panel. Vuelve a pulsar el atajo del buscador para comprobar que responde. Si necesitas reiniciar Shortcnt, revisa si `shortcnt.exe` sigue en el Administrador de tareas. Si se produjo un fallo interno de Rust, `%LOCALAPPDATA%\Shortcnt\last-panic.log` guarda la versión, la hora Unix, el tipo de hilo y la ubicación en el código. El archivo se reemplaza con cada fallo y no contiene búsquedas ni rutas personales. Si falta o la hora no coincide, busca `shortcnt.exe` en el Visor de eventos de Windows, en **Registros de Windows → Aplicación**. Anota el módulo con errores y el código de excepción.
 - Si un TOML es inválido, Shortcnt conserva el original con el sufijo `invalid-<fecha>.toml` antes de recuperar los valores iniciales de ese archivo. Si no puede leer el perfil o guardar la copia, detiene el inicio. Revisa los permisos y el espacio disponible antes de volver a abrirlo.
 - El arranque con Windows está desactivado inicialmente. Si lo activas, Shortcnt se inicia oculto. Desactívalo antes de mover el ejecutable.
 
@@ -116,6 +139,10 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 
 ### Pruebas funcionales
 
+- Elige dos atajos distintos, intenta repetir uno y confirma que el anterior sigue funcionando. Prueba también con ambos desactivados desde la bandeja.
+- En Agentes, abre Proyectos y comprueba que la primera fila permite volver, la segunda crea un proyecto y las demás muestran las opciones disponibles. El campo debe permanecer abajo con el borrador intacto.
+- Abre dos chats y deja texto sin enviar en cada uno. Revisa las flechas, una respuesta larga y la reapertura tras reiniciar. Si llega una pregunta, asegúrate de poder responderla sin alterar el borrador del otro chat.
+
 - Prueba el instalador sobre fondos claros y oscuros con escalas del 100 %, 125 %, 150 % y 200 %. Revisa las esquinas de la ventana, el selector de idioma, el botón principal y las tarjetas del lanzador. Usa Tab y Enter para comprobar el foco y las acciones.
 - Instala Shortcnt en un perfil limpio y elige un idioma distinto al de Windows. Comprueba el título del asistente, el primer arranque y el desinstalador. Al actualizar, verifica que el selector recuerda tu elección y que cambiarla solo afecta al asistente y al desinstalador si ya tienes un perfil.
 - Comprueba que el logo del panel se ve blanco en el tema oscuro y negro en el claro. El icono de la bandeja debe seguir el tema de Windows. En ambos casos, la cara superior de la tecla debe tener el mismo color que el contorno.
@@ -125,7 +152,7 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 - Libera el atajo en la otra aplicación y vuelve a elegir la misma combinación en Shortcnt. Comprueba que funciona sin reiniciar y que pulsarlo mientras eliges carpetas deja los ajustes abiertos.
 - Alterna entre ventanas y monitores con diferentes escalas. Confirma que puedes escribir inmediatamente, que Esc devuelve el foco y que el panel se oculta al hacer clic fuera.
 - Abre programas clásicos y de Microsoft Store. Revisa duplicados, iconos, favoritos, fijaciones y ejecución elevada.
-- Con el cliente de League of Legends abierto fuera de una partida, búscalo en Shortcnt y pulsa Enter. Vuelve a pulsar Alt + Espacio, escribe `12*3` y comprueba que Enter copia `36` sin reiniciar Shortcnt. Repite con un clic y verifica que una respuesta tardía no cierre la búsqueda siguiente.
+- Con el cliente de League of Legends abierto fuera de una partida, búscalo en Shortcnt y pulsa Enter. Vuelve a pulsar el atajo del buscador, escribe `12*3` y comprueba que Enter copia `36` sin reiniciar Shortcnt. Repite con un clic y verifica que una respuesta tardía no cierre la búsqueda siguiente.
 - Crea, renombra y borra un archivo de prueba. Retira su carpeta de los ajustes durante una actualización y verifica que deja de aparecer. Comprueba que escribir rápidamente y pulsar Enter ejecuta la consulta actual.
 - Escribe una consulta con varios resultados y pulsa ↓ y Enter de inmediato. Debe abrirse el segundo resultado. Si la lista cambia entre presionar y soltar el botón del ratón sobre un resultado, comprueba que el clic no abre el elemento que lo reemplazó.
 - Prueba cálculos incompletos, división entre cero y copia al portapapeles. Verifica el idioma, el tema y el arranque después de reiniciar.

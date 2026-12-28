@@ -34,6 +34,7 @@ impl PendingSearch {
 #[derive(Clone)]
 pub(super) enum Setting {
     Hotkey,
+    AgentsHotkey,
     QuickSelect,
     Theme,
     Language,
@@ -47,6 +48,7 @@ impl Panel {
     pub(super) fn options(&self) -> Vec<Setting> {
         let mut rows = vec![
             Setting::Hotkey,
+            Setting::AgentsHotkey,
             Setting::QuickSelect,
             Setting::Theme,
             Setting::Language,
@@ -70,14 +72,20 @@ impl Panel {
     }
 
     fn apply(&mut self, next: Settings, window: &mut Window, cx: &mut Context<Self>) {
-        let key_changed = next.hotkey != self.config.hotkey;
+        let agents = matches!(self.options().get(self.cursor), Some(Setting::AgentsHotkey));
+        let (old, new) = if agents {
+            (&self.config.agents_hotkey, &next.agents_hotkey)
+        } else {
+            (&self.config.hotkey, &next.hotkey)
+        };
+        let key_changed = old != new;
         // A saved shortcut may have failed to register at startup. Capturing
         // the same combination is a retry even if the TOML doesn't change.
         let capture = self.mode == Mode::Capture;
         if capture {
             self.mode = Mode::Settings;
         }
-        if (capture || key_changed) && !self.native.register(&next.hotkey) {
+        if (capture || key_changed) && !self.native.register(new, agents) {
             self.hotkey_error();
             cx.notify();
             return;
@@ -95,7 +103,7 @@ impl Panel {
         }
         if settings::save(&self.dir.join("config.toml"), &next).is_err() {
             if key_changed {
-                self.native.register(&self.config.hotkey);
+                self.native.register(old, agents);
             }
             if startup {
                 let _ = shell::set_startup(self.config.start_at_login);
@@ -120,7 +128,7 @@ impl Panel {
             return;
         };
         match option {
-            Setting::Hotkey => {
+            Setting::Hotkey | Setting::AgentsHotkey => {
                 self.mode = Mode::Capture;
                 self.status = None;
                 cx.notify();
@@ -216,7 +224,7 @@ impl Panel {
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status = None;
         match self.mode {
-            Mode::Search => self.hide(window, cx),
+            Mode::Agents | Mode::Search => self.hide(window, cx),
             Mode::Capture => self.switch(Mode::Settings, window, cx),
             Mode::Actions | Mode::Settings => self.switch(Mode::Search, window, cx),
         }
@@ -230,22 +238,32 @@ impl Panel {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         let ctrl = mods.control;
+        if self.mode == Mode::Agents {
+            if self.agent_key(key, mods, window, cx) {
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
         if key == "escape" {
             self.back(window, cx);
         } else if self.mode == Mode::Capture {
-            let Some(key) = shortcut(key, mods) else {
+            let Some(key) = (if matches!(key, "backspace" | "delete") {
+                Some(String::new())
+            } else {
+                shortcut(key, mods)
+            }) else {
                 self.hotkey_error();
                 cx.notify();
                 return;
             };
-            self.apply(
-                Settings {
-                    hotkey: key,
-                    ..self.config.clone()
-                },
-                window,
-                cx,
-            );
+            let mut next = self.config.clone();
+            if matches!(self.options().get(self.cursor), Some(Setting::AgentsHotkey)) {
+                next.agents_hotkey = key
+            } else {
+                next.hotkey = key
+            }
+            self.apply(next, window, cx);
         } else if let Some(index) = self.rendered_keys.index(key, mods)
             && self.rendered_keys == self.number_keys()
         {
