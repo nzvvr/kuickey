@@ -121,9 +121,9 @@ impl Native {
     }
 
     fn card_region(cards: &[Bounds<Pixels>], scale: f32) -> Option<Owned<HRGN>> {
-        // GPUI draws the actual curve with fractional alpha. Give its edge
-        // pixels one physical pixel of clearance from the binary GDI mask.
-        const BLEED: i32 = 1;
+        // GPUI draws the visible curve. Allow for both its half-pixel fade
+        // and GDI's integer ellipse rounding, then trim the straight edges.
+        const BLEED: i32 = 2;
         let diameter = (2. * super::placement::RADIUS * scale).round() as i32 + 2 * BLEED;
         unsafe {
             let region = Owned::new(CreateRectRgn(0, 0, 0, 0));
@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn card_mask_keeps_soft_edges_but_excludes_the_gap() {
         let cards = [0., 74.].map(|y| Bounds::new(point(px(0.), px(y)), size(px(100.), px(64.))));
-        for scale in [1., 1.25, 1.5, 2.] {
+        for scale in [1., 1.25, 1.5, 1.75, 2.] {
             let region = Native::card_region(&cards, scale).unwrap();
             let contains = |x, y| unsafe { PtInRegion(*region, x, y).as_bool() };
             let middle = (50. * scale) as i32;
@@ -361,12 +361,18 @@ mod tests {
 
             // GPUI shades samples up to half a pixel beyond the curve.
             let radius = super::super::placement::RADIUS * scale;
+            let right = (100. * scale) as i32 - 1;
+            let bottom = (64. * scale) as i32 - 1;
             for y in 0..radius as i32 {
                 for x in 0..radius as i32 {
                     let dx = radius - x as f32 - 0.5;
                     let dy = radius - y as f32 - 0.5;
                     if dx.hypot(dy) < radius + 0.5 {
-                        assert!(contains(x, y), "clipped ({x}, {y}) at {scale}x");
+                        for col in [x, right - x] {
+                            for row in [y, bottom - y] {
+                                assert!(contains(col, row), "clipped ({col}, {row}) at {scale}x");
+                            }
+                        }
                     }
                 }
             }
