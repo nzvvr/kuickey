@@ -1,20 +1,18 @@
 //! Owner-drawn Win32 buttons retain native keyboard, focus and accessibility behavior.
 use crate::{
-    corners,
-    window::{ACTION, BUTTONS, CLOSE, LANGUAGE, Page, Window, px, wide},
+    corners::{self, Frame, px},
+    fonts::{Face, Fonts},
+    window::{ACTION, BUTTONS, CLOSE, LANGUAGE, Page, Window, wide},
 };
 use std::ptr::{null, null_mut};
-use windows_sys::{
-    Win32::{
-        Foundation::*,
-        Graphics::Gdi::*,
-        UI::{
-            Controls::*,
-            HiDpi::GetDpiForWindow,
-            WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
-        },
+use windows_sys::Win32::{
+    Foundation::*,
+    Graphics::Gdi::*,
+    UI::{
+        Controls::*,
+        HiDpi::GetDpiForWindow,
+        WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
     },
-    core::w,
 };
 
 const ART: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/background.bgra"));
@@ -25,14 +23,16 @@ fn color(rgb: u32) -> COLORREF {
     rgb.swap_bytes() >> 8
 }
 
-struct Surface {
+struct Surface<'a> {
+    fonts: &'a Fonts,
+    frame: Frame,
     dc: HDC,
     dpi: u32,
     origin: POINT,
     bits: *mut u32,
 }
 
-impl Surface {
+impl Surface<'_> {
     fn p(&self, n: i32) -> i32 {
         px(n, self.dpi)
     }
@@ -40,7 +40,7 @@ impl Surface {
     fn pixels(&mut self) -> &mut [u32] {
         // The selected 32-bit DIB has exactly one u32 per pixel and no row
         // padding. Finish all GDI writes before borrowing its backing storage.
-        let count = self.p(494) as usize * self.p(414) as usize;
+        let count = self.frame.width as usize * self.frame.height as usize;
         unsafe {
             GdiFlush();
             std::slice::from_raw_parts_mut(self.bits, count)
@@ -90,7 +90,7 @@ impl Surface {
         value: &str,
         rect: [i32; 4],
         size: i32,
-        weight: i32,
+        face: Face,
         rgb: u32,
         align: u32,
     ) -> i32 {
@@ -102,22 +102,7 @@ impl Surface {
             bottom,
         };
         unsafe {
-            let font = CreateFontW(
-                -self.p(size),
-                0,
-                0,
-                0,
-                weight,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                0,
-                0,
-                CLEARTYPE_QUALITY as u32,
-                0,
-                w!("Segoe UI"),
-            );
+            let font = self.fonts.create(face, self.p(size));
             let previous = SelectObject(self.dc, font);
             SetTextColor(self.dc, color(rgb));
             let layout = if align & DT_WORDBREAK == 0 {
@@ -145,7 +130,7 @@ impl Surface {
         let [l, t, r, b] = rect.map(|v| self.p(v));
         let POINT { x, y } = self.origin;
         let bounds = [x + l, y + t, x + r, y + b].map(|n| n as usize);
-        let stride = self.p(494) as usize;
+        let stride = self.frame.width as usize;
         let radius = self.p(radius) as usize;
         corners::fill(self.pixels(), stride, bounds, radius, rgb);
     }
@@ -183,9 +168,9 @@ impl Surface {
                 );
                 self.text(
                     ui.text("Español", "English"),
-                    [29, 0, 78, 30],
+                    [27, 0, 82, 30],
                     12,
-                    500,
+                    Face::Medium,
                     INK,
                     DT_CENTER,
                 );
@@ -220,7 +205,14 @@ impl Surface {
                 );
                 let arrow = ui.plan.allowed() && ui.page.get() != Page::Failed;
                 let end = if arrow { 242 } else { 274 };
-                let width = self.text(ui.action(), [0, 0, end, 46], 14, 600, 0x1d1925, DT_CENTER);
+                let width = self.text(
+                    ui.action(),
+                    [0, 0, end, 46],
+                    14,
+                    Face::SemiBold,
+                    0x1d1925,
+                    DT_CENTER,
+                );
                 if arrow {
                     let x = (end + width) / 2 + 14;
                     self.line(&[(x, 23), (x + 15, 23)]);
@@ -248,9 +240,10 @@ pub fn render(hwnd: HWND, ui: &Window) -> bool {
         if dpi == 0 {
             return false;
         }
+        let frame = Frame::new(dpi);
         let size = SIZE {
-            cx: px(494, dpi),
-            cy: px(414, dpi),
+            cx: frame.width,
+            cy: frame.height,
         };
         let dc = CreateCompatibleDC(null_mut());
         if dc.is_null() {
@@ -265,23 +258,41 @@ pub fn render(hwnd: HWND, ui: &Window) -> bool {
             null_mut(),
             0,
         );
-        if bitmap.is_null() {
+        if bitmap.is_null() || bits.is_null() {
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
+            }
             DeleteDC(dc);
             return false;
         }
+        // GDI only paints the card. Initialize the surrounding shadow margin
+        // before borrowing the complete bitmap as a slice of pixels.
+        bits.cast::<u32>()
+            .write_bytes(0, size.cx as usize * size.cy as usize);
         let old = SelectObject(dc, bitmap);
+        if old.is_null() {
+            DeleteObject(bitmap);
+            DeleteDC(dc);
+            return false;
+        }
         let mut s = Surface {
             dc,
             dpi,
-            origin: POINT::default(),
+            frame,
+            fonts: &ui.fonts,
+            origin: POINT {
+                x: frame.inset,
+                y: frame.inset,
+            },
             bits: bits.cast(),
         };
+        SetViewportOrgEx(dc, frame.inset, frame.inset, null_mut());
         s.background();
         s.text(
             ui.text("Instalador Shortcnt", "Shortcnt installer"),
             [23, 8, 328, 46],
             12,
-            500,
+            Face::Medium,
             INK,
             DT_LEFT,
         );
@@ -289,7 +300,7 @@ pub fn render(hwnd: HWND, ui: &Window) -> bool {
             &ui.version,
             [20, 373, 474, 390],
             12,
-            400,
+            Face::Mono,
             0xb4afc3,
             DT_CENTER,
         );
@@ -298,22 +309,43 @@ pub fn render(hwnd: HWND, ui: &Window) -> bool {
                 &ui.error.borrow(),
                 [85, 244, 409, 305],
                 14,
-                400,
+                Face::Regular,
                 0xe3dfe9,
                 DT_CENTER | DT_WORDBREAK,
             );
         } else {
             let lines = ui.description();
-            s.text(lines[0], [20, 241, 474, 263], 14, 400, 0xe3dfe9, DT_CENTER);
-            s.text(lines[1], [20, 263, 474, 285], 14, 400, 0xe3dfe9, DT_CENTER);
+            s.text(
+                lines[0],
+                [20, 241, 474, 263],
+                14,
+                Face::Regular,
+                0xe3dfe9,
+                DT_CENTER,
+            );
+            s.text(
+                lines[1],
+                [20, 263, 474, 285],
+                14,
+                Face::Regular,
+                0xe3dfe9,
+                DT_CENTER,
+            );
         }
         if let Page::Installing(percent) = ui.page.get() {
-            s.text(ui.action(), [110, 316, 325, 336], 13, 400, PALE, DT_LEFT);
+            s.text(
+                ui.action(),
+                [110, 316, 325, 336],
+                13,
+                Face::Regular,
+                PALE,
+                DT_LEFT,
+            );
             s.text(
                 &format!("{percent}{}", ui.text(" %", "%")),
                 [326, 316, 384, 336],
                 13,
-                400,
+                Face::Mono,
                 PALE,
                 DT_RIGHT,
             );
@@ -331,8 +363,8 @@ pub fn render(hwnd: HWND, ui: &Window) -> bool {
                 continue;
             }
             s.origin = POINT {
-                x: s.p(x),
-                y: s.p(y),
+                x: frame.inset + s.p(x),
+                y: frame.inset + s.p(y),
             };
             SetViewportOrgEx(dc, s.origin.x, s.origin.y, null_mut());
             let rect = RECT {
@@ -344,7 +376,7 @@ pub fn render(hwnd: HWND, ui: &Window) -> bool {
             s.button(ui, id, state.get(), rect);
         }
         SetViewportOrgEx(dc, 0, 0, null_mut());
-        corners::mask_window(s.pixels(), size.cx as usize, px(18, dpi) as usize);
+        frame.composite(s.pixels());
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
             BlendFlags: 0,

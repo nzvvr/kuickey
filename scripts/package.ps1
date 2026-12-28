@@ -19,7 +19,7 @@ try {
     $zip = 'dist/shortcnt-windows-x64.zip'
     $files = @(
         $binary, 'LICENSE', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md',
-        'docs', 'scripts/measure.ps1', 'assets/papirus'
+        'docs', 'scripts/measure.ps1', 'assets/papirus', 'assets/fonts/Geist-OFL.txt'
     )
     Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
     # Keep relative logo links working when the docs are opened offline.

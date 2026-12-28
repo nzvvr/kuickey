@@ -5,6 +5,8 @@ mod corners;
 mod plan;
 
 #[cfg(windows)]
+mod fonts;
+#[cfg(windows)]
 mod nsis;
 #[cfg(windows)]
 mod paint;

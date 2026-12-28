@@ -10,6 +10,7 @@ Set-StrictMode -Version Latest
 $expected = @{
     'shortcnt.exe' = $Binary
     'measure.ps1' = 'scripts/measure.ps1'
+    'Geist-OFL.txt' = 'assets/fonts/Geist-OFL.txt'
 }
 foreach ($path in @('LICENSE', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'docs/guia.md')) {
     $expected[$path] = $path

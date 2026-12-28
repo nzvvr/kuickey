@@ -16,6 +16,8 @@ public static class OcasoTest {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hwnd, StringBuilder text, int size);
     [DllImport("user32.dll")]
+    public static extern uint GetClassLongW(IntPtr hwnd, int index);
+    [DllImport("user32.dll")]
     public static extern IntPtr GetDlgItem(IntPtr hwnd, int id);
     [DllImport("user32.dll")]
     public static extern bool PostMessageW(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
@@ -43,6 +45,11 @@ function Test-Ocaso(
             if ($window -eq [IntPtr]::Zero) { continue }
             [void][OcasoTest]::GetClassName($window, $text, $text.Capacity)
             if ($text.ToString() -cne 'Shortcnt.Ocaso') { continue }
+            # The layered bitmap already includes a rounded shadow. A second
+            # CS_DROPSHADOW on the window class would be rectangular.
+            if (([OcasoTest]::GetClassLongW($window, -26) -band 0x20000) -ne 0) {
+                throw 'Unexpected system shadow on Ocaso'
+            }
             $button = [OcasoTest]::GetDlgItem($window, 12)
             $count = [UIntPtr]::Zero
             # WM_GETTEXT reads the accessible label of the primary button.
@@ -93,6 +100,7 @@ foreach ($item in @($dir, $shortcut, $uninstall)) {
     if (Test-Path -LiteralPath $item) { throw "Cancellation left $item" }
 }
 Test-Ocaso
+if ((Get-FileHash "$dir\Geist-OFL.txt").Hash -ne (Get-FileHash 'assets\fonts\Geist-OFL.txt').Hash) { throw 'Missing or incorrect Geist license' }
 if ((Get-ItemPropertyValue $uninstall InstallerLanguage) -notin '1033', '1034') { throw 'Missing installer language' }
 $target = (Get-Item "$dir\shortcnt.exe").VersionInfo.ProductVersion
 if ((Get-ItemPropertyValue $uninstall DisplayVersion) -cne $target) { throw 'Missing installed version' }

@@ -1,4 +1,6 @@
 use crate::{
+    corners::{Frame, px},
+    fonts::Fonts,
     nsis::{ENGLISH, FINISH, SPANISH, STEP},
     paint,
     plan::Plan,
@@ -42,6 +44,7 @@ pub enum Page {
 }
 
 pub struct Window {
+    pub fonts: Fonts,
     pub plan: Plan,
     pub version: String,
     pub button_states: [Cell<u32>; BUTTONS.len()],
@@ -239,15 +242,16 @@ impl Window {
     }
 }
 
-pub fn px(value: i32, dpi: u32) -> i32 {
-    (value * dpi as i32 + 48) / 96
-}
-
 fn layout(hwnd: HWND, origin: Option<POINT>) {
     unsafe {
         let dpi = GetDpiForWindow(hwnd);
         let p = |v| px(v, dpi);
-        let (width, height) = (p(494), p(414));
+        let Frame {
+            width,
+            height,
+            inset,
+            ..
+        } = Frame::new(dpi);
         let at = origin.unwrap_or_else(|| {
             let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             let mut info = MONITORINFO {
@@ -271,7 +275,14 @@ fn layout(hwnd: HWND, origin: Option<POINT>) {
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         for (id, x, y, w, h) in BUTTONS {
-            MoveWindow(GetDlgItem(hwnd, id), p(x), p(y), p(w), p(h), 1);
+            MoveWindow(
+                GetDlgItem(hwnd, id),
+                inset + p(x),
+                inset + p(y),
+                p(w),
+                p(h),
+                1,
+            );
         }
         InvalidateRect(hwnd, null(), 0);
     }
@@ -288,6 +299,17 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
         match msg {
             WM_COMMAND => ui.command(hwnd, (w & 0xffff) as i32),
             WM_CLOSE => ui.command(hwnd, CLOSE),
+            WM_NCHITTEST => {
+                let mut pt = POINT {
+                    x: l as i16 as i32,
+                    y: (l >> 16) as i16 as i32,
+                };
+                ScreenToClient(hwnd, &mut pt);
+                if !Frame::new(GetDpiForWindow(hwnd)).contains(pt.x, pt.y) {
+                    return HTTRANSPARENT as LRESULT;
+                }
+                return DefWindowProcW(hwnd, msg, w, l);
+            }
             WM_LBUTTONDOWN => {
                 ReleaseCapture();
                 SendMessageW(
@@ -357,6 +379,7 @@ pub fn run(
     completed: mpsc::Receiver<String>,
 ) -> Option<(bool, u32)> {
     let ui = Window {
+        fonts: Fonts::load(),
         plan,
         version,
         button_states: Default::default(),
@@ -380,7 +403,6 @@ pub fn run(
             lpfnWndProc: Some(procedure),
             lpszClassName: CLASS,
             hCursor: LoadCursorW(null_mut(), IDC_ARROW),
-            style: CS_DROPSHADOW,
             hIcon: LoadIconW(instance, 103 as *const u16),
             ..Default::default()
         };
