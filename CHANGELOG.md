@@ -2,6 +2,12 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
+## 0.1.0-alpha.8
+
+- Added a native Agents panel with ChatGPT sign-in through an optional Codex CLI installation, live model selection, read-only projects, local chat history and pending questions.
+- The launcher and Agents have independent, optional shortcuts. New profiles choose them in Settings. Upgrades keep the launcher binding.
+- To try Agents, install [Codex CLI](https://developers.openai.com/codex/cli/), restart Shortcnt and choose **Agents** from the tray. Chat history and drafts are stored locally in plain text. The launcher still works offline without Codex.
+
 ## 0.1.0-alpha.7
 
 - Added optional Alt + number shortcuts for visible search results, favorites and calculations. Enable quick selection in Settings.

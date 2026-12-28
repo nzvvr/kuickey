@@ -46,7 +46,7 @@ El menú de acciones permite copiar rutas, abrir la ubicación y ejecutar aplica
 
 La calculadora admite coma y punto decimal, potencias con `^`, raíces, porcentajes, logaritmos y trigonometría en radianes. El porcentaje funciona como división por cien. Para sumar un 15 % a 200 escribe `200*(1+15%)`.
 
-## Agentes en la versión de desarrollo
+## Agentes en la versión alfa
 
 1. Instala [Codex CLI](https://developers.openai.com/codex/cli/) y comprueba en una terminal nueva que `codex --version` responde. Reinicia Shortcnt si cambió el PATH. El buscador y la calculadora funcionan sin Codex.
 2. Haz clic derecho en el icono de la bandeja y elige **Agentes**. Selecciona **Iniciar sesión con ChatGPT**, completa el proceso en el navegador y abre otra vez Agentes. Shortcnt usa un perfil de Codex propio. El acceso y los límites de uso dependen de tu cuenta.

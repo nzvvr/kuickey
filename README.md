@@ -48,7 +48,7 @@ Search results use a local selection of [Papirus](https://github.com/PapirusDeve
 
 The calculator supports `+ - * / ^`, parentheses, postfix percentages, decimal points or commas, `pi`, `e`, `sqrt`, `cbrt`, `abs`, `round`, `exp`, `ln`, `log` (base 10), `log2`, and trigonometric and inverse trigonometric functions in radians. Try `200*15%`, `12*3` and `sin(pi/2)`. Results use floating-point arithmetic. Incomplete or invalid expressions don't produce a calculator row.
 
-## Agents (in development)
+## Agents (alpha)
 
 Install [Codex CLI](https://developers.openai.com/codex/cli/) separately and make sure `codex --version` works in a new terminal. Restart Shortcnt if the installation changed PATH. Right-click the tray icon, choose **Agents** and select **Sign in with ChatGPT**. Finish in your browser and reopen the panel. You can set **Agents shortcut** in Settings. Opening the launcher alone never starts Codex.
 
