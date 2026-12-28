@@ -1,11 +1,18 @@
 //! Owner-drawn Win32 buttons retain native keyboard, focus and accessibility behavior.
-use crate::window::{ACTION, CLOSE, LANGUAGE, Page, Window, px, wide};
-use std::ptr::null_mut;
+use crate::{
+    corners,
+    window::{ACTION, BUTTONS, CLOSE, LANGUAGE, Page, Window, px, wide},
+};
+use std::ptr::{null, null_mut};
 use windows_sys::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        UI::{Controls::*, HiDpi::GetDpiForWindow},
+        UI::{
+            Controls::*,
+            HiDpi::GetDpiForWindow,
+            WindowsAndMessaging::{ULW_ALPHA, UpdateLayeredWindow},
+        },
     },
     core::w,
 };
@@ -21,6 +28,8 @@ fn color(rgb: u32) -> COLORREF {
 struct Surface {
     dc: HDC,
     dpi: u32,
+    origin: POINT,
+    bits: *mut u32,
 }
 
 impl Surface {
@@ -28,27 +37,39 @@ impl Surface {
         px(n, self.dpi)
     }
 
-    // Use the same scaled artwork beneath the window and its child controls.
-    fn background(&self, origin: POINT) {
-        let info = BITMAPINFO {
+    fn pixels(&mut self) -> &mut [u32] {
+        // The selected 32-bit DIB has exactly one u32 per pixel and no row
+        // padding. Finish all GDI writes before borrowing its backing storage.
+        let count = self.p(494) as usize * self.p(414) as usize;
+        unsafe {
+            GdiFlush();
+            std::slice::from_raw_parts_mut(self.bits, count)
+        }
+    }
+
+    fn bitmap_info(width: i32, height: i32) -> BITMAPINFO {
+        BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: 988,
-                biHeight: -828,
+                biWidth: width,
+                biHeight: -height,
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB,
                 ..Default::default()
             },
             ..Default::default()
-        };
+        }
+    }
+
+    fn background(&self) {
         unsafe {
             SetStretchBltMode(self.dc, HALFTONE);
             SetBrushOrgEx(self.dc, 0, 0, null_mut());
             StretchDIBits(
                 self.dc,
-                -origin.x,
-                -origin.y,
+                0,
+                0,
                 self.p(494),
                 self.p(414),
                 0,
@@ -56,7 +77,7 @@ impl Surface {
                 988,
                 828,
                 ART.as_ptr().cast(),
-                &info,
+                &Self::bitmap_info(988, 828),
                 DIB_RGB_COLORS,
                 SRCCOPY,
             );
@@ -64,7 +85,15 @@ impl Surface {
         }
     }
 
-    fn text(&self, value: &str, rect: [i32; 4], size: i32, weight: i32, rgb: u32, align: u32) {
+    fn text(
+        &self,
+        value: &str,
+        rect: [i32; 4],
+        size: i32,
+        weight: i32,
+        rgb: u32,
+        align: u32,
+    ) -> i32 {
         let [left, top, right, bottom] = rect.map(|v| self.p(v));
         let mut bounds = RECT {
             left,
@@ -96,30 +125,29 @@ impl Surface {
             } else {
                 DT_WORDBREAK
             };
+            let value = wide(value);
+            let mut extent = SIZE::default();
+            GetTextExtentPoint32W(self.dc, value.as_ptr(), value.len() as i32 - 1, &mut extent);
             DrawTextW(
                 self.dc,
-                wide(value).as_ptr(),
+                value.as_ptr(),
                 -1,
                 &mut bounds,
                 align | layout | DT_NOPREFIX,
             );
             SelectObject(self.dc, previous);
             DeleteObject(font);
+            (extent.cx * 96 + self.dpi as i32 / 2) / self.dpi as i32
         }
     }
 
-    fn fill(&self, rect: [i32; 4], radius: i32, rgb: u32) {
+    fn fill(&mut self, rect: [i32; 4], radius: i32, rgb: u32) {
         let [l, t, r, b] = rect.map(|v| self.p(v));
-        let d = self.p(radius * 2);
-        unsafe {
-            let brush = CreateSolidBrush(color(rgb));
-            let previous = SelectObject(self.dc, brush);
-            let pen = SelectObject(self.dc, GetStockObject(NULL_PEN));
-            RoundRect(self.dc, l, t, r + 1, b + 1, d, d);
-            SelectObject(self.dc, pen);
-            SelectObject(self.dc, previous);
-            DeleteObject(brush);
-        }
+        let POINT { x, y } = self.origin;
+        let bounds = [x + l, y + t, x + r, y + b].map(|n| n as usize);
+        let stride = self.p(494) as usize;
+        let radius = self.p(radius) as usize;
+        corners::fill(self.pixels(), stride, bounds, radius, rgb);
     }
 
     fn line(&self, points: &[(i32, i32)]) {
@@ -135,12 +163,12 @@ impl Surface {
         }
     }
 
-    fn controls(&self, ui: &Window, item: &DRAWITEMSTRUCT) {
-        let pressed = item.itemState & ODS_SELECTED != 0;
-        let hot = item.itemState & ODS_HOTLIGHT != 0;
+    fn button(&mut self, ui: &Window, id: i32, state: u32, mut rect: RECT) {
+        let pressed = state & ODS_SELECTED != 0;
+        let hot = state & ODS_HOTLIGHT != 0;
         let pen = unsafe { CreatePen(PS_SOLID, self.p(1).max(1), color(INK)) };
         let old = unsafe { SelectObject(self.dc, pen) };
-        match item.CtlID as i32 {
+        match id {
             LANGUAGE => {
                 self.fill(
                     [0, 0, 102, 30],
@@ -190,15 +218,11 @@ impl Surface {
                         PALE
                     },
                 );
-                let arrow = ui.page.get() != Page::Failed;
+                let arrow = ui.plan.allowed() && ui.page.get() != Page::Failed;
                 let end = if arrow { 242 } else { 274 };
-                self.text(ui.action(), [0, 0, end, 46], 14, 600, 0x1d1925, DT_CENTER);
+                let width = self.text(ui.action(), [0, 0, end, 46], 14, 600, 0x1d1925, DT_CENTER);
                 if arrow {
-                    let x = if ui.page.get() == Page::Ready {
-                        183
-                    } else {
-                        192
-                    };
+                    let x = (end + width) / 2 + 14;
                     self.line(&[(x, 23), (x + 15, 23)]);
                     self.line(&[(x + 8, 17), (x + 14, 23), (x + 7, 30)]);
                 }
@@ -208,8 +232,7 @@ impl Surface {
         unsafe {
             SelectObject(self.dc, old);
             DeleteObject(pen);
-            if ui.keyboard_focus.get() && item.itemState & ODS_FOCUS != 0 {
-                let mut rect = item.rcItem;
+            if ui.keyboard_focus.get() && state & ODS_FOCUS != 0 {
                 InflateRect(&mut rect, -self.p(5), -self.p(5));
                 DrawFocusRect(self.dc, &rect);
             }
@@ -217,31 +240,43 @@ impl Surface {
     }
 }
 
-pub fn button(hwnd: HWND, ui: &Window, item: &DRAWITEMSTRUCT) {
-    let mut offset = POINT::default();
+// The window and its controls share one top-down, per-pixel-alpha surface.
+// Return false on startup failure so NSIS can switch to the standard wizard.
+pub fn render(hwnd: HWND, ui: &Window) -> bool {
     unsafe {
-        MapWindowPoints(item.hwndItem, hwnd, &mut offset, 1);
-    }
-    let surface = Surface {
-        dc: item.hDC,
-        dpi: unsafe { GetDpiForWindow(hwnd) },
-    };
-    surface.background(offset);
-    surface.controls(ui, item);
-}
-
-pub fn window(hwnd: HWND, ui: &Window) {
-    unsafe {
-        let mut ps = PAINTSTRUCT::default();
-        let out = BeginPaint(hwnd, &mut ps);
-        let dc = CreateCompatibleDC(out);
-        let s = Surface {
-            dc,
-            dpi: GetDpiForWindow(hwnd),
+        let dpi = GetDpiForWindow(hwnd);
+        if dpi == 0 {
+            return false;
+        }
+        let size = SIZE {
+            cx: px(494, dpi),
+            cy: px(414, dpi),
         };
-        let bitmap = CreateCompatibleBitmap(out, s.p(494), s.p(414));
+        let dc = CreateCompatibleDC(null_mut());
+        if dc.is_null() {
+            return false;
+        }
+        let mut bits = null_mut();
+        let bitmap = CreateDIBSection(
+            dc,
+            &Surface::bitmap_info(size.cx, size.cy),
+            DIB_RGB_COLORS,
+            &mut bits,
+            null_mut(),
+            0,
+        );
+        if bitmap.is_null() {
+            DeleteDC(dc);
+            return false;
+        }
         let old = SelectObject(dc, bitmap);
-        s.background(POINT::default());
+        let mut s = Surface {
+            dc,
+            dpi,
+            origin: POINT::default(),
+            bits: bits.cast(),
+        };
+        s.background();
         s.text(
             ui.text("Instalador Shortcnt", "Shortcnt installer"),
             [23, 8, 328, 46],
@@ -268,29 +303,7 @@ pub fn window(hwnd: HWND, ui: &Window) {
                 DT_CENTER | DT_WORDBREAK,
             );
         } else {
-            let lines = if ui.page.get() == Page::Ready {
-                ui.text(
-                    [
-                        "Shortcnt está listo. También puedes",
-                        "abrirlo desde el menú Inicio.",
-                    ],
-                    [
-                        "Shortcnt is ready. You can also",
-                        "open it from the Start menu.",
-                    ],
-                )
-            } else {
-                ui.text(
-                    [
-                        "Abre aplicaciones, busca archivos",
-                        "y haz cálculos desde el teclado.",
-                    ],
-                    [
-                        "Open apps, find files and do",
-                        "calculations from your keyboard.",
-                    ],
-                )
-            };
+            let lines = ui.description();
             s.text(lines[0], [20, 241, 474, 263], 14, 400, 0xe3dfe9, DT_CENTER);
             s.text(lines[1], [20, 263, 474, 285], 14, 400, 0xe3dfe9, DT_CENTER);
         }
@@ -313,10 +326,45 @@ pub fn window(hwnd: HWND, ui: &Window) {
                 );
             }
         }
-        BitBlt(out, 0, 0, s.p(494), s.p(414), dc, 0, 0, SRCCOPY);
+        for ((id, x, y, w, h), state) in BUTTONS.into_iter().zip(&ui.button_states) {
+            if id == ACTION && matches!(ui.page.get(), Page::Installing(_)) {
+                continue;
+            }
+            s.origin = POINT {
+                x: s.p(x),
+                y: s.p(y),
+            };
+            SetViewportOrgEx(dc, s.origin.x, s.origin.y, null_mut());
+            let rect = RECT {
+                left: 0,
+                top: 0,
+                right: s.p(w),
+                bottom: s.p(h),
+            };
+            s.button(ui, id, state.get(), rect);
+        }
+        SetViewportOrgEx(dc, 0, 0, null_mut());
+        corners::mask_window(s.pixels(), size.cx as usize, px(18, dpi) as usize);
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        let ok = UpdateLayeredWindow(
+            hwnd,
+            null_mut(),
+            null(),
+            &size,
+            dc,
+            &POINT::default(),
+            0,
+            &blend,
+            ULW_ALPHA,
+        );
         SelectObject(dc, old);
         DeleteObject(bitmap);
         DeleteDC(dc);
-        EndPaint(hwnd, &ps);
+        ok != 0
     }
 }

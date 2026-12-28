@@ -54,7 +54,8 @@ Settings are saved immediately under `%LOCALAPPDATA%\Shortcnt`. Quit before edit
 
 Starting with Windows is opt-in and uses the current user's Run key. Quit from the tray before updating or removing Shortcnt.
 
-- For an installed copy, run the new installer to update or use **Settings → Apps → Installed apps** to uninstall. The uninstaller removes the login entry if it points to the installed copy.
+- For an installed copy, run setup again. **Update Shortcnt** shows the current and target versions. **Reinstall Shortcnt** replaces the same version. Both preserve settings and favorites. Setup stops if the registered version is newer or cannot be verified, including during silent setup (`/S`).
+- To uninstall, use **Settings → Apps → Installed apps**. The uninstaller removes the login entry if it points to the installed copy.
 - For a portable copy, turn off startup in Shortcnt before moving or deleting the extracted folder.
 
 To erase preferences, quit the launcher and remove `%LOCALAPPDATA%\Shortcnt`. If you upgraded, also remove the old Kuickey profile to prevent another import.

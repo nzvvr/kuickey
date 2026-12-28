@@ -2,6 +2,11 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
+## 0.1.0-alpha.5
+
+- The installer distinguishes a new install, an update and a reinstall in English and Spanish. It shows both versions for an update and blocks downgrades even in silent mode.
+- Smoothed the installer window, controls and progress bar. Adjusted the launcher's Windows clipping region to preserve the antialiased edges of each card.
+
 ## 0.1.0-alpha.4
 
 - Moved Windows shell actions off the UI thread. The hotkey listener retries when the window is busy, and a late launch result leaves a new search open.

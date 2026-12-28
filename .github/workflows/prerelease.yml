@@ -63,7 +63,7 @@ jobs:
           echo "$channel para **Windows 11 x64**. Los ejecutables aún no tienen firma digital." > notes.md
           cat >> notes.md <<'NOTES'
 
-          - Para **instalar**, ejecuta `shortcnt-windows-x64-setup.exe`, elige **Español** o **English** y pulsa **Instalar Shortcnt**.
+          - Para **instalar o actualizar**, ejecuta `shortcnt-windows-x64-setup.exe` y elige **Español** o **English**. El instalador ofrece **Instalar Shortcnt**, **Actualizar Shortcnt** o **Reinstalar Shortcnt** según la versión que tengas.
           - Para usar la **versión portable**, extrae `shortcnt-windows-x64.zip` y ejecuta `shortcnt.exe`.
 
           Si Flow Launcher usa Alt + Espacio, ciérralo o asigna otro atajo a Shortcnt desde la bandeja.

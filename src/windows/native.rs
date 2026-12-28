@@ -108,33 +108,52 @@ impl Native {
         if *self.shape.borrow() == shape {
             return;
         }
-        let diameter = (2. * super::placement::RADIUS * scale).round() as i32;
+        let Some(region) = Self::card_region(&shape.0, scale) else {
+            return;
+        };
         unsafe {
-            let region = Owned::new(CreateRectRgn(0, 0, 0, 0));
-            if region.is_invalid() {
-                return;
-            }
-            for card in &shape.0 {
-                let rect = card.to_device_pixels(scale);
-                let part = Owned::new(CreateRoundRectRgn(
-                    rect.left().0,
-                    rect.top().0,
-                    rect.right().0 + 1,
-                    rect.bottom().0 + 1,
-                    diameter,
-                    diameter,
-                ));
-                if part.is_invalid()
-                    || CombineRgn(Some(*region), Some(*region), Some(*part), RGN_OR) == RGN_ERROR
-                {
-                    return;
-                }
-            }
             if SetWindowRgn(self.hwnd, Some(*region), true) != 0 {
                 // Windows owns the region after a successful call.
                 std::mem::forget(region);
                 self.shape.replace(shape);
             }
+        }
+    }
+
+    fn card_region(cards: &[Bounds<Pixels>], scale: f32) -> Option<Owned<HRGN>> {
+        // GPUI draws the actual curve with fractional alpha. Give its edge
+        // pixels one physical pixel of clearance from the binary GDI mask.
+        const BLEED: i32 = 1;
+        let diameter = (2. * super::placement::RADIUS * scale).round() as i32 + 2 * BLEED;
+        unsafe {
+            let region = Owned::new(CreateRectRgn(0, 0, 0, 0));
+            if region.is_invalid() {
+                return None;
+            }
+            for card in cards {
+                let left = (card.left().as_f32() * scale).floor() as i32;
+                let top = (card.top().as_f32() * scale).floor() as i32;
+                let right = (card.right().as_f32() * scale).ceil() as i32;
+                let bottom = (card.bottom().as_f32() * scale).ceil() as i32;
+                // Keep the entire gap between the two cards click-through.
+                let bounds = Owned::new(CreateRectRgn(left, top, right, bottom));
+                let part = Owned::new(CreateRoundRectRgn(
+                    left - BLEED,
+                    top - BLEED,
+                    right + BLEED + 1,
+                    bottom + BLEED + 1,
+                    diameter,
+                    diameter,
+                ));
+                if bounds.is_invalid()
+                    || part.is_invalid()
+                    || CombineRgn(Some(*part), Some(*part), Some(*bounds), RGN_AND) == RGN_ERROR
+                    || CombineRgn(Some(*region), Some(*region), Some(*part), RGN_OR) == RGN_ERROR
+                {
+                    return None;
+                }
+            }
+            Some(region)
         }
     }
 
@@ -321,4 +340,36 @@ unsafe extern "system" fn callback(
         _ => return unsafe { DefSubclassProc(hwnd, msg, w, l) },
     }
     LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{point, px, size};
+
+    #[test]
+    fn card_mask_keeps_soft_edges_but_excludes_the_gap() {
+        let cards = [0., 74.].map(|y| Bounds::new(point(px(0.), px(y)), size(px(100.), px(64.))));
+        for scale in [1., 1.25, 1.5, 2.] {
+            let region = Native::card_region(&cards, scale).unwrap();
+            let contains = |x, y| unsafe { PtInRegion(*region, x, y).as_bool() };
+            let middle = (50. * scale) as i32;
+            assert!(!contains(0, 0));
+            assert!(contains(middle, 0));
+            assert!(!contains(middle, (69. * scale) as i32));
+            assert!(contains(middle, (90. * scale) as i32));
+
+            // GPUI shades samples up to half a pixel beyond the curve.
+            let radius = super::super::placement::RADIUS * scale;
+            for y in 0..radius as i32 {
+                for x in 0..radius as i32 {
+                    let dx = radius - x as f32 - 0.5;
+                    let dy = radius - y as f32 - 0.5;
+                    if dx.hypot(dy) < radius + 0.5 {
+                        assert!(contains(x, y), "clipped ({x}, {y}) at {scale}x");
+                    }
+                }
+            }
+        }
+    }
 }

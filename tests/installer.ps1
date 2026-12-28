@@ -2,9 +2,9 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-function Invoke-Setup($path) {
+function Invoke-Setup($path, [switch]$ExpectFailure) {
     $process = Start-Process -FilePath $path -ArgumentList '/S' -PassThru -Wait
-    if ($process.ExitCode -ne 0) { throw "$path exited with $($process.ExitCode)" }
+    if (($process.ExitCode -ne 0) -ne $ExpectFailure.IsPresent) { throw "$path exited with $($process.ExitCode)" }
 }
 
 # Exercise the packaged plug-in without desktop coordinates or simulated keystrokes.
@@ -25,7 +25,11 @@ public static class OcasoTest {
 }
 '@
 
-function Test-Ocaso([switch]$Cancel) {
+function Test-Ocaso(
+    [string[]]$Expected = @('Instalar Shortcnt', 'Install Shortcnt'),
+    [switch]$Cancel,
+    [switch]$Blocked
+) {
     $process = Start-Process -FilePath $setup -PassThru
     try {
         $deadline = [datetime]::UtcNow.AddSeconds(45)
@@ -44,17 +48,19 @@ function Test-Ocaso([switch]$Cancel) {
             # WM_GETTEXT reads the accessible label of the primary button.
             $result = [OcasoTest]::SendMessageTimeout($button, 13, [UIntPtr]128, $text, 2, 1000, [ref]$count)
             if ($result -eq [IntPtr]::Zero -or $count -eq [UIntPtr]::Zero) { continue }
-            if (!$clicked -and $text.ToString() -cin 'Instalar Shortcnt', 'Install Shortcnt') {
+            if (!$clicked -and $text.ToString() -cin $Expected) {
                 if ($Cancel) { break }
                 # BM_CLICK starts installation without opening the launcher at the end.
                 $clicked = [OcasoTest]::PostMessageW($button, 245, [IntPtr]::Zero, [IntPtr]::Zero)
+                if ($Blocked -and $clicked) { break }
             } elseif ($clicked -and $text.ToString() -cin 'Abrir Shortcnt', 'Open Shortcnt') {
                 break
             }
         }
         if ([datetime]::UtcNow -ge $deadline) { throw "Ocaso timed out at '$text'" }
-        if (!$process.CloseMainWindow() -or !$process.WaitForExit(10000)) { throw 'Ocaso did not close' }
-        if ($process.ExitCode -ne [int]$Cancel.IsPresent) { throw "Ocaso exited with $($process.ExitCode)" }
+        if (!$Blocked -and !$process.CloseMainWindow()) { throw 'Ocaso refused to close' }
+        if (!$process.WaitForExit(10000)) { throw 'Ocaso did not close' }
+        if ($process.ExitCode -ne [int]($Cancel -or $Blocked)) { throw "Ocaso exited with $($process.ExitCode)" }
     } finally {
         if (!$process.HasExited) { $process.Kill() }
         $process.Dispose()
@@ -88,6 +94,32 @@ foreach ($item in @($dir, $shortcut, $uninstall)) {
 }
 Test-Ocaso
 if ((Get-ItemPropertyValue $uninstall InstallerLanguage) -notin '1033', '1034') { throw 'Missing installer language' }
+$target = (Get-Item "$dir\shortcnt.exe").VersionInfo.ProductVersion
+if ((Get-ItemPropertyValue $uninstall DisplayVersion) -cne $target) { throw 'Missing installed version' }
+
+# Exercise each decision through the same per-user registration as an actual upgrade.
+Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1034'
+Test-Ocaso -Expected 'Reinstalar Shortcnt'
+Set-ItemProperty $uninstall -Name DisplayVersion -Value '0.0.1-alpha.9'
+Test-Ocaso -Expected 'Actualizar Shortcnt'
+if ((Get-ItemPropertyValue $uninstall DisplayVersion) -cne $target) { throw 'Upgrade did not register its version' }
+Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1033'
+Test-Ocaso -Expected 'Reinstall Shortcnt' -Cancel
+Set-ItemProperty $uninstall -Name DisplayVersion -Value '0.0.1'
+Test-Ocaso -Expected 'Update Shortcnt' -Cancel
+if ((Get-ItemPropertyValue $uninstall DisplayVersion) -cne '0.0.1') { throw 'Cancel changed the version' }
+
+Set-ItemProperty $uninstall -Name DisplayVersion -Value '999.0.0'
+$before = (Get-Item "$dir\shortcnt.exe").LastWriteTimeUtc
+Test-Ocaso -Expected 'Close' -Blocked
+Invoke-Setup $setup -ExpectFailure
+if ((Get-ItemPropertyValue $uninstall DisplayVersion) -cne '999.0.0' -or
+    (Get-Item "$dir\shortcnt.exe").LastWriteTimeUtc -ne $before) { throw 'Downgrade modified the installation' }
+Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1034'
+Remove-ItemProperty $uninstall -Name DisplayVersion
+Test-Ocaso -Expected 'Cerrar' -Blocked
+Invoke-Setup $setup -ExpectFailure
+Set-ItemProperty $uninstall -Name DisplayVersion -Value $target
 Invoke-Setup "$dir\Uninstall.exe"
 Invoke-Setup $setup
 if (!(Test-Path "$dir\shortcnt.exe")) { throw 'Missing executable after clean install' }

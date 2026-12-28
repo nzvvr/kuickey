@@ -47,7 +47,8 @@ La calculadora admite coma y punto decimal, potencias con `^`, raíces, porcenta
 
 **Si vienes de Kuickey**, ciérralo desde la bandeja antes de abrir Shortcnt. El instalador reemplaza la instalación predeterminada y actualiza su entrada de inicio automático. Si usabas la versión portable, extrae el nuevo ZIP y abre `shortcnt.exe`. En el primer inicio, Shortcnt copia la configuración, los favoritos y las fijaciones desde `%LOCALAPPDATA%\Kuickey` y conserva los archivos originales.
 
-- Si usaste el **instalador**, sal de Shortcnt desde la bandeja del sistema. Ejecuta el nuevo instalador para actualizar. Para desinstalar, abre **Configuración → Aplicaciones → Aplicaciones instaladas** en Windows, busca Shortcnt y selecciona **Desinstalar**. Se elimina el inicio automático si corresponde a esa instalación.
+- Si usaste el **instalador**, sal de Shortcnt desde la bandeja del sistema y ejecuta el nuevo instalador. **Actualizar Shortcnt** muestra el cambio de versión. **Reinstalar Shortcnt** vuelve a instalar la misma versión. Si la versión registrada es más reciente o no se puede verificar, el instalador se detiene sin modificar los archivos, incluso en modo silencioso (`/S`).
+- Para desinstalar, abre **Configuración → Aplicaciones → Aplicaciones instaladas** en Windows, busca Shortcnt y selecciona **Desinstalar**. Se elimina el inicio automático si corresponde a esa instalación.
 - Si usaste el **ZIP portable**, desactiva el inicio automático en Shortcnt y sal desde la bandeja antes de mover o borrar la carpeta extraída.
 
 Ambas versiones comparten los ajustes y favoritos en `%LOCALAPPDATA%\Shortcnt`. Se conservan al actualizar y desinstalar.
@@ -112,6 +113,7 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 
 ### Pruebas funcionales
 
+- Prueba el instalador sobre fondos claros y oscuros con escalas del 100 %, 125 %, 150 % y 200 %. Revisa las esquinas de la ventana, el selector de idioma, el botón principal y las tarjetas del lanzador. Usa Tab y Enter para comprobar el foco y las acciones.
 - Instala Shortcnt en un perfil limpio y elige un idioma distinto al de Windows. Comprueba el título del asistente, el primer arranque y el desinstalador. Al actualizar, verifica que el selector recuerda tu elección y que cambiarla solo afecta al asistente y al desinstalador si ya tienes un perfil.
 - Comprueba que el logo del panel se ve blanco en el tema oscuro y negro en el claro. El icono de la bandeja debe seguir el tema de Windows. En ambos casos, la cara superior de la tecla debe tener el mismo color que el contorno.
 - Alterna entre un cálculo y una búsqueda con muchos resultados. Comprueba que el campo permanece fijo, que puedes desplazarte por la lista y que los clics en el espacio entre las tarjetas llegan a la ventana de atrás.

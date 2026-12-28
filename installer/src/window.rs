@@ -1,4 +1,8 @@
-use super::{ENGLISH, FINISH, SPANISH, STEP, paint};
+use crate::{
+    nsis::{ENGLISH, FINISH, SPANISH, STEP},
+    paint,
+    plan::Plan,
+};
 use std::{
     cell::{Cell, RefCell},
     ptr::{null, null_mut},
@@ -22,6 +26,11 @@ use windows_sys::{
 pub const LANGUAGE: i32 = 10;
 pub const CLOSE: i32 = 11;
 pub const ACTION: i32 = 12;
+pub const BUTTONS: [(i32, i32, i32, i32, i32); 3] = [
+    (LANGUAGE, 337, 12, 102, 30),
+    (CLOSE, 445, 8, 40, 38),
+    (ACTION, 110, 311, 274, 46),
+];
 const CLASS: *const u16 = w!("Shortcnt.Ocaso");
 
 #[derive(Clone, Copy, PartialEq)]
@@ -33,7 +42,9 @@ pub enum Page {
 }
 
 pub struct Window {
+    pub plan: Plan,
     pub version: String,
+    pub button_states: [Cell<u32>; BUTTONS.len()],
     language: Cell<u32>,
     pub keyboard_focus: Cell<bool>,
     pub page: Cell<Page>,
@@ -57,11 +68,92 @@ impl Window {
     }
 
     pub fn action(&self) -> &'static str {
-        match self.page.get() {
-            Page::Start => self.text("Instalar Shortcnt", "Install Shortcnt"),
-            Page::Installing(_) => self.text("Instalando Shortcnt…", "Installing Shortcnt…"),
-            Page::Ready => self.text("Abrir Shortcnt", "Open Shortcnt"),
-            Page::Failed => self.text("Cerrar", "Close"),
+        match (self.page.get(), self.plan) {
+            (Page::Ready, _) => self.text("Abrir Shortcnt", "Open Shortcnt"),
+            (Page::Failed, _) | (_, Plan::NewerInstalled | Plan::UnknownVersion) => {
+                self.text("Cerrar", "Close")
+            }
+            (Page::Start, Plan::Install) => self.text("Instalar Shortcnt", "Install Shortcnt"),
+            (Page::Start, Plan::Update) => self.text("Actualizar Shortcnt", "Update Shortcnt"),
+            (Page::Start, Plan::Reinstall) => {
+                self.text("Reinstalar Shortcnt", "Reinstall Shortcnt")
+            }
+            (Page::Installing(_), Plan::Install) => {
+                self.text("Instalando Shortcnt…", "Installing Shortcnt…")
+            }
+            (Page::Installing(_), Plan::Update) => {
+                self.text("Actualizando Shortcnt…", "Updating Shortcnt…")
+            }
+            (Page::Installing(_), Plan::Reinstall) => {
+                self.text("Reinstalando Shortcnt…", "Reinstalling Shortcnt…")
+            }
+        }
+    }
+
+    pub fn description(&self) -> [&'static str; 2] {
+        if self.page.get() == Page::Ready {
+            return self.text(
+                [
+                    "Shortcnt está listo. También puedes",
+                    "abrirlo desde el menú Inicio.",
+                ],
+                [
+                    "Shortcnt is ready. You can also",
+                    "open it from the Start menu.",
+                ],
+            );
+        }
+        match self.plan {
+            Plan::Install => self.text(
+                [
+                    "Abre aplicaciones, busca archivos",
+                    "y haz cálculos desde el teclado.",
+                ],
+                [
+                    "Open apps, find files and do",
+                    "calculations from your keyboard.",
+                ],
+            ),
+            Plan::Update => self.text(
+                [
+                    "Hay una nueva versión de Shortcnt.",
+                    "Conservarás tus ajustes y favoritos.",
+                ],
+                [
+                    "A new version of Shortcnt is available.",
+                    "Your settings and favorites will be kept.",
+                ],
+            ),
+            Plan::Reinstall => self.text(
+                [
+                    "Ya tienes instalada esta versión.",
+                    "Conservarás tus ajustes y favoritos.",
+                ],
+                [
+                    "This version is already installed.",
+                    "Your settings and favorites will be kept.",
+                ],
+            ),
+            Plan::NewerInstalled => self.text(
+                [
+                    "Ya tienes una versión más reciente.",
+                    "Shortcnt seguirá sin cambios.",
+                ],
+                [
+                    "A newer version is already installed.",
+                    "Shortcnt will remain unchanged.",
+                ],
+            ),
+            Plan::UnknownVersion => self.text(
+                [
+                    "No se pudo verificar la versión.",
+                    "Shortcnt seguirá sin cambios.",
+                ],
+                [
+                    "The version could not be verified.",
+                    "Shortcnt will remain unchanged.",
+                ],
+            ),
         }
     }
 
@@ -133,7 +225,7 @@ impl Window {
         }
         match id {
             LANGUAGE if page != Page::Failed => self.choose_language(hwnd),
-            ACTION if page == Page::Start => {
+            ACTION if page == Page::Start && self.plan.allowed() => {
                 self.page.set(Page::Installing(0));
                 self.refresh(hwnd);
                 let _ = self.begin.send((hwnd as isize, self.language.get()));
@@ -178,17 +270,10 @@ fn layout(hwnd: HWND, origin: Option<POINT>) {
             height,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, p(36), p(36));
-        if SetWindowRgn(hwnd, region, 1) == 0 {
-            DeleteObject(region);
-        }
-        for (id, x, y, w, h) in [
-            (LANGUAGE, 337, 12, 102, 30),
-            (CLOSE, 445, 8, 40, 38),
-            (ACTION, 110, 311, 274, 46),
-        ] {
+        for (id, x, y, w, h) in BUTTONS {
             MoveWindow(GetDlgItem(hwnd, id), p(x), p(y), p(w), p(h), 1);
         }
+        InvalidateRect(hwnd, null(), 0);
     }
 }
 
@@ -222,9 +307,23 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
                     }),
                 );
             }
-            WM_PAINT => paint::window(hwnd, ui),
+            WM_PAINT => {
+                let mut ps = PAINTSTRUCT::default();
+                BeginPaint(hwnd, &mut ps);
+                paint::render(hwnd, ui);
+                EndPaint(hwnd, &ps);
+            }
             WM_DRAWITEM => {
-                paint::button(hwnd, ui, &*(l as *const DRAWITEMSTRUCT));
+                // Native controls own input and accessibility. Composite their
+                // current appearance into the parent's single layered bitmap.
+                let item = &*(l as *const DRAWITEMSTRUCT);
+                if let Some(state) = ui
+                    .button_states
+                    .get((item.CtlID as i32 - LANGUAGE) as usize)
+                    && state.replace(item.itemState) != item.itemState
+                {
+                    InvalidateRect(hwnd, null(), 0);
+                }
                 return 1;
             }
             STEP if matches!(ui.page.get(), Page::Installing(_)) => {
@@ -252,12 +351,15 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) 
 
 pub fn run(
     language: u32,
+    plan: Plan,
     version: String,
     begin: mpsc::Sender<(isize, u32)>,
     completed: mpsc::Receiver<String>,
 ) -> Option<(bool, u32)> {
     let ui = Window {
-        version: format!("v{version}"),
+        plan,
+        version,
+        button_states: Default::default(),
         language: Cell::new(if language == SPANISH {
             SPANISH
         } else {
@@ -286,7 +388,7 @@ pub fn run(
             return None;
         }
         let hwnd = CreateWindowExW(
-            WS_EX_APPWINDOW,
+            WS_EX_APPWINDOW | WS_EX_LAYERED,
             CLASS,
             null(),
             WS_POPUP | WS_CLIPCHILDREN,
@@ -328,6 +430,11 @@ pub fn run(
         }
         layout(hwnd, None);
         ui.refresh(hwnd);
+        if !paint::render(hwnd, &ui) {
+            DestroyWindow(hwnd);
+            UnregisterClassW(CLASS, instance);
+            return None;
+        }
         ShowWindow(hwnd, SW_SHOW);
         SetForegroundWindow(hwnd);
         SetFocus(GetDlgItem(hwnd, ACTION));

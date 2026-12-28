@@ -67,7 +67,9 @@ jobs:
       - name: Lint
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Lint the NSIS plug-in
-        run: cargo clippy --locked -p ocaso --target i686-pc-windows-msvc -- -D warnings
+        run: cargo clippy --locked -p ocaso --all-targets --target i686-pc-windows-msvc -- -D warnings
+      - name: Test installer version decisions and rounded edges
+        run: cargo test --locked -p ocaso --lib --target i686-pc-windows-msvc
       - name: Test
         run: cargo test --locked --release --target x86_64-pc-windows-msvc --all-targets
       - name: Check search performance
@@ -86,7 +88,7 @@ jobs:
           path: dist/shortcnt-windows-x64.zip
           archive: false
           if-no-files-found: error
-      - name: Test clean install, upgrade from Kuickey, reinstall and uninstall
+      - name: Test installation, updates, downgrade protection, migration and removal
         shell: pwsh
         run: ./tests/installer.ps1
       - name: Upload Windows installer

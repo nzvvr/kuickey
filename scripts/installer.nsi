@@ -61,6 +61,22 @@ LangString CloseLegacy ${LANG_ENGLISH} "Quit Kuickey from the system tray before
 LangString CloseLegacy ${LANG_SPANISH} "Cierra Kuickey desde la bandeja del sistema antes de actualizar a Shortcnt."
 LangString SetupFailed ${LANG_ENGLISH} "Windows could not finish installing Shortcnt."
 LangString SetupFailed ${LANG_SPANISH} "Windows no pudo completar la instalación de Shortcnt."
+LangString VersionBlocked ${LANG_ENGLISH} "The installed version is newer or could not be verified. Shortcnt was not changed."
+LangString VersionBlocked ${LANG_SPANISH} "La versión instalada es más reciente o no se pudo verificar. Shortcnt sigue sin cambios."
+
+; Ignore stale registrations and portable copies. A missing version on an
+; existing installation must not be confused with a first install.
+Function ReadInstalled
+    StrCpy $3 ""
+    ReadRegStr $4 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+    ${If} $4 == $INSTDIR
+    ${AndIf} ${FileExists} "$INSTDIR\shortcnt.exe"
+        ReadRegStr $3 HKCU "${UNINSTALL_KEY}" "DisplayVersion"
+        ${If} $3 == ""
+            StrCpy $3 "?"
+        ${EndIf}
+    ${EndIf}
+FunctionEnd
 
 Function .onInit
     ${IfNot} ${AtLeastWin11}
@@ -70,6 +86,7 @@ Function .onInit
     ${EndIf}
     SetRegView 64
     ${Unless} ${Silent}
+        Call ReadInstalled
         ReadRegStr $2 HKCU "${UNINSTALL_KEY}" "InstallerLanguage"
         ${If} $2 != ${LANG_SPANISH}
         ${AndIf} $2 != ${LANG_ENGLISH}
@@ -148,6 +165,23 @@ FunctionEnd
 !macroend
 
 Section "Shortcnt"
+    ; Repeat the check immediately before writing, including /S and the
+    ; standard wizard. Another setup may have finished while the UI was open.
+    Call ReadInstalled
+    ${If} $3 != ""
+        StrCpy $0 "check"
+        StrCpy $1 "${APP_VERSION}"
+        ${If} $OcasoActive == "1"
+            ocaso::Page /NOUNLOAD
+        ${Else}
+            ocaso::Page
+        ${EndIf}
+        ${If} $0 != "1"
+            StrCpy $SetupError "$(VersionBlocked)"
+            MessageBox MB_ICONSTOP|MB_OK "$(VersionBlocked)" /SD IDOK
+            Abort
+        ${EndIf}
+    ${EndIf}
     !insertmacro CheckClosed Shortcnt CloseApp
     !insertmacro CheckClosed Kuickey CloseLegacy
     !insertmacro Progress 10
