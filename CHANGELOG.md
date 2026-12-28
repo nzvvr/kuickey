@@ -2,6 +2,12 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
+## 0.1.0-alpha.6
+
+- The installer draws a soft shadow along its rounded edges, including on light desktops.
+- The launcher and installer use Geist for interface text and Geist Mono for shortcuts, calculations, counters and versions.
+- Search results show the pinned state and item type in separate badges.
+
 ## 0.1.0-alpha.5
 
 - The installer distinguishes a new install, an update and a reinstall in English and Spanish. It shows both versions for an update and blocks downgrades even in silent mode.
