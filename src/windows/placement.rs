@@ -6,7 +6,7 @@ pub(crate) const SECTION_HEIGHT: i32 = 38;
 pub(crate) const ROW_HEIGHT: i32 = 44;
 pub(crate) const FOOTER_GAP: i32 = 6;
 pub(crate) const FOOTER_HEIGHT: i32 = 44;
-const VISIBLE_ROWS: usize = 7;
+pub(crate) const VISIBLE_ROWS: usize = 7;
 const CARD_FRAME: i32 = SECTION_HEIGHT + FOOTER_GAP + FOOTER_HEIGHT + 2; // two 1 px borders
 const PANEL_HEIGHT: i32 = BAR_HEIGHT + GAP + CARD_FRAME + VISIBLE_ROWS as i32 * ROW_HEIGHT;
 

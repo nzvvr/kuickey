@@ -1,6 +1,8 @@
 //! Hairline UI controls. GPUI caches each SVG mask and tints it for the current theme.
 use gpui::{Styled, Svg, px, rgb, svg};
 
+const ICON_SIZE: f32 = 14.;
+
 #[derive(Clone, Copy)]
 pub(super) struct Icon {
     outline: &'static [u8],
@@ -35,6 +37,7 @@ impl Icon {
     pub(super) const COPY: Self = icon!("copy", "copy-solid");
     pub(super) const SHIELD: Self = icon!("shield", "shield-solid");
     pub(super) const STAR: Self = icon!("star", "star-solid");
+    pub(super) const FAVORITE: Self = icon!("16/star-solid");
     pub(super) const PIN: Self = icon!("pin", "pin-solid");
     pub(super) const FILE: Self = icon!("file", "file-solid");
     pub(super) const CALCULATOR: Self = icon!("calculator", "calculator-solid");
@@ -43,22 +46,14 @@ impl Icon {
     pub(super) fn render(self, color: u32, selected: bool) -> Svg {
         svg()
             .data(if selected { self.solid } else { self.outline })
-            .size(px(20.))
+            .size(px(ICON_SIZE))
             .flex_none()
             .text_color(rgb(color))
     }
 }
 
-pub(super) fn favorite_badge(color: u32) -> Svg {
-    svg()
-        .data(include_bytes!("../../assets/hairline/16/star-solid.svg"))
-        .size(px(16.))
-        .flex_none()
-        .text_color(rgb(color))
-}
-
 #[test]
-fn hairline_assets_render_visible_masks_at_their_design_size() {
+fn hairline_assets_render_visible_masks_at_the_display_size() {
     use gpui::{DevicePixels, SvgRenderer, size};
     use std::{fs, path::Path, sync::Arc};
 
@@ -71,8 +66,10 @@ fn hairline_assets_render_visible_masks_at_their_design_size() {
                 continue;
             }
             let bytes = fs::read(&path).unwrap();
-            let image = renderer.render_single_frame(&bytes, 1.).unwrap();
-            let side = DevicePixels(width * gpui::SMOOTH_SVG_SCALE_FACTOR as i32);
+            let image = renderer
+                .render_single_frame(&bytes, ICON_SIZE / width as f32)
+                .unwrap();
+            let side = DevicePixels((ICON_SIZE * gpui::SMOOTH_SVG_SCALE_FACTOR) as i32);
             assert_eq!(image.size(0), size(side, side), "{}", path.display());
             let (pixels, _) = image.as_bytes(0).unwrap().as_chunks::<4>();
             assert!(

@@ -25,9 +25,15 @@ The original background is 988 × 828 px, twice the reference installer size of 
 
 Keep the keycap interior transparent. Its top face, outline and lettering share one color. Reserve the gradient for backgrounds. The older violet and pink keycaps are design references.
 
+## Launcher icons
+
+Use 14 × 14 px for all Hairline controls and indicators, including favorite stars and pins. Keep the existing button hit areas. Papirus results and their Windows fallback images share a 26 × 26 px slot to keep applications, files and folders aligned.
+
 ## Result badges
 
 Show the pinned state and the result type in separate badges. Use the accent color and pin icon for the pinned state and a neutral background for the type. Separate labels with spacing and avoid dots as dividers.
+
+Use the same 20 px `keycap` component in results, settings and footers. Keys use Geist Mono and share the 11 px text size of result badges. For combinations, place a plus sign between separate keys with a 3 px gap on each side.
 
 ## GitHub
 

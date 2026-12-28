@@ -1,6 +1,7 @@
 mod hairline;
 mod interaction;
 mod native;
+mod number_keys;
 mod papirus;
 mod placement;
 mod rows;
@@ -163,6 +164,7 @@ struct Panel {
     selected: usize,
     cursor: usize,
     scroll: ScrollHandle,
+    rendered_keys: number_keys::NumberKeys,
     icons: VecDeque<(Target, Option<Arc<RenderImage>>)>,
     suggestions: Vec<PathBuf>,
     status: Option<String>,
@@ -273,6 +275,7 @@ impl Panel {
             selected: 0,
             cursor: 0,
             scroll: ScrollHandle::new(),
+            rendered_keys: number_keys::NumberKeys::default(),
             icons: VecDeque::new(),
             suggestions: shell::suggested(),
             status: None,

@@ -27,11 +27,14 @@ Both versions use the same settings. On a fresh installation, choose which folde
 | Alt + Space | Show or hide the panel at the bottom center of the active monitor, above the taskbar |
 | Up / Down | Select a result or setting |
 | Enter | Open, copy the calculation or apply a setting |
+| Alt + number | Run the visible result with that shortcut when quick selection is enabled |
 | Ctrl + K or right-click | Show actions for the selected item |
 | Ctrl + , | Open Settings |
 | Esc | Go back or hide the launcher |
 
 If another launcher owns the shortcut, pick a different combination in Settings. Press Ctrl or Alt together with a letter, digit or Space. Shift is optional. The tray menu opens Settings even when the hotkey is unavailable. Use it to refresh the catalog or quit.
+
+Enable **Quick selection** in Settings to open a result directly. For example, press **Alt + 2** to open the row marked `Alt+2`. The shortcuts follow the visible rows as you scroll and skip the global hotkey. Digits alone still type normally. Quick selection is off by default (`quick_select = false` in `config.toml`).
 
 Try `vsc` for Visual Studio Code or `ws` for WhatsApp. Select your preferred match and press Enter. Repeated choices affect ranking. For a permanent first result, use **Pin for this query**. **Add to favorites** controls the empty search screen independently. Only favorite and frequently used applications appear there.
 

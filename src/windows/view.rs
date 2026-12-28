@@ -1,4 +1,4 @@
-use super::hairline::{Icon, favorite_badge};
+use super::hairline::Icon;
 use super::{
     Mode, Panel, placement,
     rows::{Row, RowKind},
@@ -8,6 +8,7 @@ use std::{borrow::Cow, sync::Arc};
 
 const SANS: &str = "Geist";
 const MONO: &str = "Geist Mono";
+const BADGE_TEXT_SIZE: f32 = 11.;
 
 pub(super) fn register_fonts(cx: &App) {
     // GPUI can fall back to its system font stack if a face is unavailable.
@@ -78,17 +79,44 @@ impl Palette {
     }
 }
 
-fn badge(label: &'static str, p: Palette) -> Div {
+fn shortcut(label: &str, p: Palette) -> Div {
+    let mut keys = div()
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(3.))
+        .font_family(MONO)
+        .text_size(px(BADGE_TEXT_SIZE))
+        .text_color(rgb(p.muted));
+    for (i, key) in label.split('+').enumerate() {
+        if i > 0 {
+            keys = keys.child("+");
+        }
+        keys = keys.child(keycap(key.trim().to_owned(), p));
+    }
+    keys
+}
+
+fn keycap(label: impl Into<SharedString>, p: Palette) -> Div {
+    let size = px(20.);
     div()
         .flex_none()
-        .rounded(px(4.))
-        .bg(rgb(p.tile))
-        .px(px(6.))
-        .py(px(2.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .min_w(size)
+        .h(size)
+        .rounded(px(3.))
+        .bg(rgb(p.bg))
+        .border_1()
+        .border_b_2()
+        .border_color(rgb(p.muted).opacity(0.35))
+        .px(px(4.))
         .font_family(MONO)
-        .text_size(px(11.))
-        .text_color(rgb(p.muted))
-        .child(label)
+        .font_weight(FontWeight::NORMAL)
+        .text_size(px(BADGE_TEXT_SIZE))
+        .text_color(rgb(p.text))
+        .child(label.into())
 }
 
 fn result_badge() -> Div {
@@ -100,7 +128,18 @@ fn result_badge() -> Div {
         .px(px(7.))
         .rounded(px(6.))
         .font_weight(FontWeight::MEDIUM)
-        .text_size(px(11.))
+        .text_size(px(BADGE_TEXT_SIZE))
+}
+
+// Keep the bar's alignment and click targets independent of the glyph size.
+fn bar_icon(icon: Icon, color: u32) -> Div {
+    div()
+        .size(px(20.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(icon.render(color, false))
 }
 
 fn surface(p: Palette) -> Div {
@@ -140,7 +179,7 @@ impl Panel {
                             this.input.update(cx, |field, cx| field.focus(window, cx));
                         }),
                     )
-                    .child(Icon::SEARCH.render(p.muted, false))
+                    .child(bar_icon(Icon::SEARCH, p.muted))
                     .child(
                         div()
                             .flex_1()
@@ -159,7 +198,7 @@ impl Panel {
                     .on_click(
                         cx.listener(|this, _, window, cx| this.switch(Mode::Settings, window, cx)),
                     )
-                    .child(Icon::SETTINGS.render(p.muted, false)),
+                    .child(bar_icon(Icon::SETTINGS, p.muted)),
             )
         } else {
             let label = if self.mode == Mode::Actions {
@@ -172,7 +211,7 @@ impl Panel {
                     .id("back")
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, window, cx| this.back(window, cx)))
-                    .child(Icon::BACK.render(p.accent, false)),
+                    .child(bar_icon(Icon::BACK, p.accent)),
             )
             .child(
                 div()
@@ -236,8 +275,8 @@ impl Panel {
                 (
                     self.tr("Find your first app", "Busca tu primera aplicación"),
                     self.tr(
-                        "Start typing or use Ctrl + , to choose folders.",
-                        "Escribe o pulsa Ctrl + , para elegir carpetas.",
+                        "Start typing or choose folders in Settings.",
+                        "Escribe o elige las carpetas en Ajustes.",
                     ),
                 )
             } else if self.pending.is_some() {
@@ -307,14 +346,14 @@ impl Panel {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .when(row.favorite, |d| d.child(favorite_badge(tint)))
+                .when(row.favorite, |d| d.child(Icon::FAVORITE.render(tint, true)))
                 .when(row.pinned, |d| {
                     d.child(
                         result_badge()
                             .bg(rgb(p.accent).opacity(0.10))
                             .text_color(rgb(p.pin_ink))
                             .gap(px(3.))
-                            .child(Icon::PIN.render(p.pin_ink, true).size(px(14.)))
+                            .child(Icon::PIN.render(p.pin_ink, true))
                             .child(self.tr("Pinned", "Fijado")),
                     )
                 })
@@ -324,14 +363,29 @@ impl Panel {
                         .text_color(rgb(p.muted))
                         .child(row.trailing),
                 )
-        } else {
-            div()
-                .text_color(rgb(tint))
-                .text_size(px(12.))
-                .when(matches!(row.kind, RowKind::Shortcut), |d| {
-                    d.font_family(MONO)
+                .when_some(self.rendered_keys.digit(i), |d, digit| {
+                    d.child(shortcut(&format!("Alt+{digit}"), p))
                 })
-                .child(row.trailing)
+        } else {
+            let detail = div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_color(rgb(tint))
+                .text_size(px(12.));
+            match row.kind {
+                RowKind::Shortcut if mode == Mode::Capture => detail
+                    .child(self.tr("Press", "Pulsa"))
+                    .child(keycap("Ctrl", p))
+                    .child(self.tr("or", "o"))
+                    .child(keycap("Alt", p))
+                    .child(self.tr("with another key", "junto con otra tecla")),
+                RowKind::Shortcut => shortcut(&row.trailing, p),
+                RowKind::QuickSelect => detail
+                    .child(shortcut(self.tr("Alt+number", "Alt+número"), p))
+                    .child(row.trailing),
+                _ => detail.child(row.trailing),
+            }
         };
         div()
             .id(("item", i))
@@ -419,10 +473,11 @@ impl Panel {
             .mt(px(placement::FOOTER_GAP as f32))
             .border_t_1()
             .border_color(rgb(p.edge))
-            .px(px(18.))
+            .pl(px(18.))
+            .pr(px(22.))
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(6.))
             .text_size(px(12.))
             .child(img(logo(self.dark)).w(px(85.)).h(px(18.)).flex_none());
         footer = footer.child(
@@ -445,16 +500,16 @@ impl Panel {
                         cx.listener(|this, _, window, cx| this.switch(Mode::Actions, window, cx)),
                     )
                     .child(self.tr("Actions", "Acciones"))
-                    .child(badge("Ctrl K", p)),
+                    .child(shortcut("Ctrl+K", p)),
             );
         } else if search {
             footer = footer
                 .child(self.tr("Settings", "Ajustes"))
-                .child(badge("Ctrl ,", p));
+                .child(shortcut("Ctrl+,", p));
         } else {
             footer = footer
                 .child(self.tr("Back", "Volver"))
-                .child(badge("Esc", p));
+                .child(keycap("Esc", p));
         }
         let label = match self.mode {
             Mode::Search => self
@@ -466,9 +521,9 @@ impl Panel {
         };
         if let Some(label) = label {
             footer = footer
-                .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(rgb(p.edge)))
+                .child(div().w(px(1.)).h(px(16.)).mx(px(6.)).bg(rgb(p.edge)))
                 .child(label)
-                .child(badge("Enter", p));
+                .child(keycap("Enter", p));
         }
         footer
     }
@@ -477,6 +532,7 @@ impl Panel {
 impl Render for Panel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::new(self.dark);
+        self.rendered_keys = self.number_keys();
         let rows = self.rows();
         let show_card = !rows.is_empty()
             || self.status.is_some()
@@ -498,10 +554,12 @@ impl Render for Panel {
             .child(self.bottom_bar(p, cx))
             .on_children_prepainted(move |cards, window, cx| {
                 if let Some(panel) = panel.upgrade() {
-                    panel
-                        .read(cx)
-                        .native
-                        .clip_to_cards(cards, window.scale_factor());
+                    let panel = panel.read(cx);
+                    panel.native.clip_to_cards(cards, window.scale_factor());
+                    // GPUI applies scroll_to_item after building the rows.
+                    if panel.rendered_keys != panel.number_keys() {
+                        window.request_animation_frame();
+                    }
                 }
             })
     }

@@ -34,6 +34,7 @@ impl PendingSearch {
 #[derive(Clone)]
 pub(super) enum Setting {
     Hotkey,
+    QuickSelect,
     Theme,
     Language,
     Startup,
@@ -46,6 +47,7 @@ impl Panel {
     pub(super) fn options(&self) -> Vec<Setting> {
         let mut rows = vec![
             Setting::Hotkey,
+            Setting::QuickSelect,
             Setting::Theme,
             Setting::Language,
             Setting::Startup,
@@ -124,6 +126,7 @@ impl Panel {
                 cx.notify();
                 return;
             }
+            Setting::QuickSelect => next.quick_select = !next.quick_select,
             Setting::Theme => {
                 next.theme = match next.theme {
                     Theme::System => Theme::Dark,
@@ -243,6 +246,12 @@ impl Panel {
                 window,
                 cx,
             );
+        } else if let Some(index) = self.rendered_keys.index(key, mods)
+            && self.rendered_keys == self.number_keys()
+        {
+            self.selected = index;
+            cx.notify();
+            self.execute(window, cx);
         } else if ctrl && key == "," {
             self.switch(Mode::Settings, window, cx);
         } else if ctrl && key == "k" && !self.hits.is_empty() && self.mode == Mode::Search {

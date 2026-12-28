@@ -11,6 +11,7 @@ pub(super) enum RowKind {
     Standard,
     Calculation,
     Shortcut,
+    QuickSelect,
 }
 
 pub(super) struct Row {
@@ -26,7 +27,11 @@ pub(super) struct Row {
 
 impl Panel {
     fn setting_row(&self, item: Setting) -> Row {
-        let shortcut = matches!(item, Setting::Hotkey) && self.mode != Mode::Capture;
+        let kind = match item {
+            Setting::Hotkey => RowKind::Shortcut,
+            Setting::QuickSelect => RowKind::QuickSelect,
+            _ => RowKind::Standard,
+        };
         let system = self.tr("System", "Sistema");
         let yes = self.tr("On", "Sí");
         let no = self.tr("Off", "No");
@@ -34,11 +39,12 @@ impl Panel {
             Setting::Hotkey => (
                 Icon::KEYBOARD,
                 self.tr("Global shortcut", "Atajo global").into(),
-                if self.mode == Mode::Capture {
-                    self.tr("Press Ctrl or Alt + key…", "Pulsa Ctrl o Alt + tecla…")
-                } else {
-                    &self.config.hotkey
-                },
+                self.config.hotkey.as_str(),
+            ),
+            Setting::QuickSelect => (
+                Icon::KEYBOARD,
+                self.tr("Quick selection", "Selección rápida").into(),
+                if self.config.quick_select { yes } else { no },
             ),
             Setting::Theme => (
                 Icon::APPEARANCE,
@@ -92,11 +98,7 @@ impl Panel {
             ),
         };
         Row {
-            kind: if shortcut {
-                RowKind::Shortcut
-            } else {
-                RowKind::Standard
-            },
+            kind,
             icon,
             favorite: false,
             pinned: false,

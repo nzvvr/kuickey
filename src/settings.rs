@@ -27,6 +27,7 @@ pub enum Language {
 #[serde(default)]
 pub struct Settings {
     pub hotkey: String,
+    pub quick_select: bool,
     pub theme: Theme,
     pub language: Language,
     pub start_at_login: bool,
@@ -37,6 +38,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             hotkey: "Alt+Space".into(),
+            quick_select: false,
             theme: Theme::System,
             language: Language::System,
             start_at_login: false,
@@ -372,6 +374,11 @@ mod tests {
         let file = std::env::temp_dir().join(format!("shortcnt-{}.toml", std::process::id()));
         let mut settings = Settings::default();
         assert_eq!(load::<Settings>(&file).unwrap(), settings);
+        fs::write(&file, "hotkey = 'Ctrl+Space'").unwrap();
+        let previous = load::<Settings>(&file).unwrap();
+        assert_eq!(previous.hotkey, "Ctrl+Space");
+        assert!(!previous.quick_select);
+        settings.quick_select = true;
         settings.folders.push(PathBuf::from(r"C:\Mis fotos"));
         save(&file, &settings).unwrap();
         assert_eq!(load::<Settings>(&file).unwrap(), settings);

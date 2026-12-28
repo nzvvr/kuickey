@@ -34,10 +34,13 @@ Shortcnt usa los iconos de Papirus para las aplicaciones que reconoce, las carpe
 | `sqrt(144)` y `sin(pi/2)` | Calcula 12 y 1, respectivamente |
 | `200*15%` | Calcula el 15 % de 200 |
 | ↑ o ↓ | Selecciona otro resultado |
+| Alt + número | Ejecuta el resultado que muestra ese atajo si activaste la selección rápida |
 | Ctrl + K o clic derecho | Muestra acciones para el elemento |
 | Esc | Vuelve del menú o cierra el panel |
 
 Si varias aplicaciones coinciden con `ws`, selecciona WhatsApp y pulsa Enter. Shortcnt aprende de tus elecciones. Para asegurar que siempre quede primero para esa búsqueda, utiliza **Fijar para esta búsqueda**. Los favoritos aparecen también cuando el campo está vacío.
+
+Para abrir un resultado directamente, pulsa **Ctrl + coma**, activa **Selección rápida** con Enter y vuelve con Esc. Si junto a WhatsApp aparece `Alt+2`, pulsa **Alt + 2** para abrirlo. Las teclas se reasignan a las filas visibles al desplazarte y se omite el atajo global. Los números solos se escriben normalmente, incluso en `mp3` o `12*3`. La opción viene desactivada y se guarda en `config.toml` como `quick_select`.
 
 El menú de acciones permite copiar rutas, abrir la ubicación y ejecutar aplicaciones compatibles como administrador. Windows gestiona la elevación de privilegios. Shortcnt funciona con permisos de usuario.
 
