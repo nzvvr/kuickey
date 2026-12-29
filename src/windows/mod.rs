@@ -529,6 +529,16 @@ impl Panel {
         }
     }
 
+    fn present(&mut self, agents: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.visible = true;
+        self.native.show(agents);
+        // SetWindowPos delivers WM_SIZE synchronously while this GPUI window
+        // is already borrowed. Read back its new viewport and DPI before
+        // laying out the cards and computing their Win32 hit region.
+        window.bounds_changed(cx);
+        self.appearance(window, cx);
+    }
+
     fn show(
         &mut self,
         settings: bool,
@@ -536,12 +546,10 @@ impl Panel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.visible = true;
         if self.mode == Mode::Agents {
             self.agents.persist(&self.dir);
         }
-        self.native.show(false);
-        self.appearance(window, cx);
+        self.present(false, window, cx);
         let _ = self.worker.index.send(Index::Opened);
         self.switch(
             if settings {

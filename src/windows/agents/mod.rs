@@ -143,9 +143,7 @@ impl Agents {
 
 impl Panel {
     pub(super) fn show_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.visible = true;
-        self.native.show(true);
-        self.appearance(window, cx);
+        self.present(true, window, cx);
         self.switch(Mode::Agents, window, cx);
         let placeholder = self.tr("Work with Codex", "Trabaja con Codex");
         let a = &mut self.agents;

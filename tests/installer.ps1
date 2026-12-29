@@ -158,6 +158,8 @@ if ((Get-FileHash "$dir\Geist-OFL.txt").Hash -ne (Get-FileHash 'assets\fonts\Gei
 if ((Get-ItemPropertyValue $uninstall InstallerLanguage) -notin '1033', '1034') { throw 'Missing installer language' }
 Assert-InstalledLauncher
 
+& "$PSScriptRoot/agent-placement.ps1" -Launcher "$dir\shortcnt.exe"
+
 # Exercise each decision through the same per-user registration as an actual upgrade.
 Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1034'
 Test-Ocaso -Expected 'Reinstalar Shortcnt'
