@@ -14,3 +14,6 @@ mod nsis;
 mod paint;
 #[cfg(windows)]
 mod window;
+
+#[cfg(windows)]
+mod update;

@@ -6,11 +6,18 @@ AllowSkipFiles off
 !include "MUI2.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
+!include "FileFunc.nsh"
 !addplugindir /x86-unicode "${OCASO_DIR}"
 ReserveFile /plugin ocaso.dll
 
 Var OcasoActive
 Var SetupError
+Var AutoRestart
+Var UpdatePID
+Var PreviousVersion
+Var PreviousLanguage
+Var Deployed
+Var LauncherGuard
 
 Name "Shortcnt"
 Caption "$(InstallerCaption)"
@@ -61,8 +68,16 @@ LangString CloseLegacy ${LANG_ENGLISH} "Quit Kuickey from the system tray before
 LangString CloseLegacy ${LANG_SPANISH} "Cierra Kuickey desde la bandeja del sistema antes de actualizar a Shortcnt."
 LangString SetupFailed ${LANG_ENGLISH} "Windows could not finish installing Shortcnt."
 LangString SetupFailed ${LANG_SPANISH} "Windows no pudo completar la instalación de Shortcnt."
-LangString ReplaceFailed ${LANG_ENGLISH} "Could not replace or verify shortcnt.exe. Quit Shortcnt from the tray and retry."
-LangString ReplaceFailed ${LANG_SPANISH} "No se pudo sustituir o verificar shortcnt.exe. Sal de Shortcnt desde la bandeja y reintenta."
+LangString ReplaceFailed ${LANG_ENGLISH} "Installation failed. See %LOCALAPPDATA%\Shortcnt\update.log."
+LangString ReplaceFailed ${LANG_SPANISH} "No se pudo instalar. Consulta %LOCALAPPDATA%\Shortcnt\update.log."
+LangString FileBusy ${LANG_ENGLISH} "Windows still has a file in use. See update.log and try again."
+LangString FileBusy ${LANG_SPANISH} "Windows mantiene un archivo en uso. Consulta update.log y vuelve a intentarlo."
+LangString NoAccess ${LANG_ENGLISH} "Windows denied access to the folder or a file. See update.log."
+LangString NoAccess ${LANG_SPANISH} "Windows denegó el acceso a la carpeta o a un archivo. Consulta update.log."
+LangString InvalidPackage ${LANG_ENGLISH} "Verification failed. Download a new installer from GitHub."
+LangString InvalidPackage ${LANG_SPANISH} "El archivo no pasó la verificación. Descarga otro instalador desde GitHub."
+LangString RestoreFailed ${LANG_ENGLISH} "Could not restore all files. The backup was kept. See update.log."
+LangString RestoreFailed ${LANG_SPANISH} "No se pudo restaurar todo. Se conservó el respaldo. Consulta update.log."
 LangString VersionBlocked ${LANG_ENGLISH} "The installed version is newer or could not be verified. Shortcnt was not changed."
 LangString VersionBlocked ${LANG_SPANISH} "La versión instalada es más reciente o no se pudo verificar. Shortcnt sigue sin cambios."
 
@@ -80,6 +95,21 @@ Function ReadInstalled
     ${EndIf}
 FunctionEnd
 
+!macro Record step
+    StrCpy $0 "log"
+    StrCpy $1 "${step}"
+    StrCpy $2 "-1"
+    ocaso::Page /NOUNLOAD
+!macroend
+
+Function ReleaseLauncher
+    ${If} $LauncherGuard != ""
+        StrCpy $0 $LauncherGuard
+        System::Call 'kernel32::CloseHandle(p r0)'
+        StrCpy $LauncherGuard ""
+    ${EndIf}
+FunctionEnd
+
 Function .onInit
     ${IfNot} ${AtLeastWin11}
     ${OrIfNot} ${IsNativeAMD64}
@@ -87,6 +117,21 @@ Function .onInit
         Abort
     ${EndIf}
     SetRegView 64
+    StrCpy $SetupError "$(SetupFailed)"
+    ${If} ${Silent}
+        ${GetParameters} $R0
+        ${GetOptions} $R0 "/SHORTCNT-PID=" $UpdatePID
+        ${If} $UpdatePID != ""
+            StrCpy $0 "wait"
+            StrCpy $1 "$UpdatePID"
+            ocaso::Page /NOUNLOAD
+            ${If} $0 != "1"
+                SetErrorLevel 2
+                Quit
+            ${EndIf}
+            ${GetOptions} $R0 "/SHORTCNT-RESTART=" $AutoRestart
+        ${EndIf}
+    ${EndIf}
     ${Unless} ${Silent}
         Call ReadInstalled
         ReadRegStr $2 HKCU "${UNINSTALL_KEY}" "InstallerLanguage"
@@ -128,6 +173,13 @@ FunctionEnd
 !macroend
 
 Function .onInstSuccess
+    StrCpy $0 "commit"
+    StrCpy $1 "$INSTDIR"
+    ocaso::Page /NOUNLOAD
+    Call ReleaseLauncher
+    ${If} $AutoRestart == "1"
+        Exec '"$INSTDIR\shortcnt.exe"'
+    ${EndIf}
     ${If} $OcasoActive == "1"
         StrCpy $0 "finish"
         StrCpy $1 ""
@@ -143,6 +195,30 @@ Function .onInstSuccess
 FunctionEnd
 
 Function .onInstFailed
+    ${If} $Deployed == "1"
+        !insertmacro Record "registration-failed"
+        StrCpy $0 "rollback"
+        StrCpy $1 "$INSTDIR"
+        ocaso::Page /NOUNLOAD
+        ${If} $0 == "5"
+            StrCpy $SetupError "$(RestoreFailed)"
+            StrCpy $AutoRestart ""
+        ${EndIf}
+        ${If} $PreviousVersion != ""
+            WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "$PreviousVersion"
+            ${If} $PreviousLanguage != ""
+                WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallerLanguage" "$PreviousLanguage"
+            ${EndIf}
+        ${Else}
+            Delete "$SMPROGRAMS\Shortcnt.lnk"
+            DeleteRegKey HKCU "${UNINSTALL_KEY}"
+        ${EndIf}
+    ${EndIf}
+    Call ReleaseLauncher
+    ${If} $AutoRestart == "1"
+    ${AndIf} ${FileExists} "$INSTDIR\shortcnt.exe"
+        Exec '"$INSTDIR\shortcnt.exe" --update-failed'
+    ${EndIf}
     ${If} $OcasoActive == "1"
         StrCpy $0 "finish"
         StrCpy $1 $SetupError
@@ -184,45 +260,64 @@ Section "Shortcnt"
             Abort
         ${EndIf}
     ${EndIf}
-    !insertmacro CheckClosed Shortcnt CloseApp
     !insertmacro CheckClosed Kuickey CloseLegacy
-    !insertmacro Progress 10
-    ClearErrors
-    SetOutPath "$INSTDIR"
-    IfErrors payload_failed
-    ; Keep the working binary intact while extracting. Ocaso checks the
-    ; package digest before and after the same-directory replacement.
-    GetTempFileName $5 "$INSTDIR"
-    IfErrors payload_failed
-    SetOverwrite on
-    File "/oname=$5" "${APP_BINARY}"
-    IfErrors payload_cleanup
-    StrCpy $0 "install"
-    StrCpy $1 "$5"
-    StrCpy $2 "$INSTDIR\shortcnt.exe"
-    StrCpy $3 "${APP_SHA256}"
-    ${If} $OcasoActive == "1"
-        ocaso::Page /NOUNLOAD
-    ${Else}
-        ocaso::Page
-    ${EndIf}
-    StrCmp $0 "1" payload_ready
-    payload_cleanup:
-        Delete "$5"
-    payload_failed:
-        StrCpy $SetupError "$(ReplaceFailed)"
-        MessageBox MB_ICONSTOP|MB_OK "$(ReplaceFailed)" /SD IDOK
+    ; Prevent launches throughout the swap, including with alpha.4.
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Shortcnt.Launcher") p.r0 ?e'
+    Pop $1
+    ${If} $0 == 0
+    ${OrIf} $1 == 183
+        StrCpy $SetupError "$(CloseApp)"
+        !insertmacro Record "launcher-busy"
+        MessageBox MB_ICONSTOP|MB_OK "$SetupError" /SD IDOK
         Abort
-    payload_ready:
+    ${EndIf}
+    StrCpy $LauncherGuard $0
+    Call ReadInstalled
+    StrCpy $PreviousVersion "$3"
+    ReadRegStr $PreviousLanguage HKCU "${UNINSTALL_KEY}" "InstallerLanguage"
+    !insertmacro Progress 10
+    ; Extract independently of the live directory and of DOS short names.
+    !insertmacro Record "extract-${APP_VERSION}"
+    ClearErrors
+    InitPluginsDir
+    SetOutPath "$PLUGINSDIR\bundle"
+    File "/oname=shortcnt.exe" "${APP_BINARY}"
     File "..\LICENSE"
     File "..\assets\fonts\Geist-OFL.txt"
-    !insertmacro Progress 65
-    SetOutPath "$INSTDIR\papirus"
+    SetOutPath "$PLUGINSDIR\bundle\papirus"
     File "..\assets\papirus\*"
-    SetOutPath "$INSTDIR"
+    SetOutPath "$PLUGINSDIR\bundle"
+    WriteUninstaller "$PLUGINSDIR\bundle\Uninstall.exe"
+    ${If} ${Errors}
+        !insertmacro Record "extraction-failed"
+        StrCpy $SetupError "$(ReplaceFailed)"
+        Abort
+    ${EndIf}
+    !insertmacro Progress 65
+    StrCpy $0 "install"
+    StrCpy $1 "$PLUGINSDIR\bundle"
+    StrCpy $2 "$INSTDIR"
+    StrCpy $3 "${APP_SHA256}"
+    ocaso::Page /NOUNLOAD
+    ${If} $0 != "1"
+        StrCpy $SetupError "$(ReplaceFailed)"
+        ${If} $0 == "2"
+            StrCpy $SetupError "$(FileBusy)"
+        ${ElseIf} $0 == "3"
+            StrCpy $SetupError "$(NoAccess)"
+        ${ElseIf} $0 == "4"
+            StrCpy $SetupError "$(InvalidPackage)"
+        ${ElseIf} $0 == "5"
+            StrCpy $SetupError "$(RestoreFailed)"
+            StrCpy $AutoRestart ""
+        ${EndIf}
+        MessageBox MB_ICONSTOP|MB_OK "$SetupError" /SD IDOK
+        Abort
+    ${EndIf}
+    StrCpy $Deployed "1"
     !insertmacro Progress 80
     ClearErrors
-    WriteUninstaller "$INSTDIR\Uninstall.exe"
+    SetOutPath "$INSTDIR"
     CreateShortcut "$SMPROGRAMS\Shortcnt.lnk" "$INSTDIR\shortcnt.exe"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayName" "Shortcnt"
     WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "${APP_VERSION}"

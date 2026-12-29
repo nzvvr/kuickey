@@ -1,4 +1,4 @@
-use crate::{payload, plan::Plan, window};
+use crate::{plan::Plan, update, window};
 use std::{
     ffi::c_void,
     sync::{Mutex, mpsc},
@@ -103,13 +103,23 @@ pub unsafe extern "C" fn Page(
             let plan = Plan::detect(&read(installed), &read(detail));
             write(command, i32::from(plan.allowed()));
         }
+        "wait" => write(command, i32::from(update::wait_for_exit(&read(detail)))),
+        "log" => update::log(
+            &read(detail),
+            read(language).parse().unwrap_or_default(),
+            &[],
+        ),
         "install" => {
-            let result = payload::install(
+            let result = update::deploy(
                 read(detail).as_ref(),
                 read(language).as_ref(),
                 &read(installed),
             );
-            write(command, i32::from(result.is_ok()));
+            write(command, result);
+        }
+        "commit" | "rollback" => {
+            let result = update::finish(read(detail).as_ref(), read(command) == "commit");
+            write(command, result);
         }
         "step" => {
             if let Some(session) = SESSION.lock().unwrap().as_ref() {

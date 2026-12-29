@@ -95,8 +95,15 @@ function Test-Ocaso(
                 Assert-PreviousLauncher
                 $running.Dispose()
                 $running = $null
-                if (![OcasoTest]::PostMessageW($button, 245, [IntPtr]::Zero, [IntPtr]::Zero)) {
-                    throw 'Could not retry the upgrade'
+                # The mutex can disappear before Windows releases the image.
+                $image = [IO.File]::Open("$dir\shortcnt.exe", 'Open', 'Read', 'Read')
+                try {
+                    if (![OcasoTest]::PostMessageW($button, 245, [IntPtr]::Zero, [IntPtr]::Zero)) {
+                        throw 'Could not retry the upgrade'
+                    }
+                    Start-Sleep -Milliseconds 1800
+                } finally {
+                    $image.Dispose()
                 }
             } elseif ($clicked -and $text.ToString() -cin 'Abrir Shortcnt', 'Open Shortcnt') {
                 if ($running) { throw 'Setup reported success while Shortcnt was running' }
@@ -185,7 +192,22 @@ Assert-PreviousLauncher
 $lock = [IO.File]::Open("$dir\shortcnt.exe", 'Open', 'Read', 'Read')
 try { Invoke-Setup $setup -ExpectFailure } finally { $lock.Dispose() }
 Assert-PreviousLauncher
+if (!(Select-String -Path "$data\update.log" -Pattern 'backup-launcher win32=(5|32|33|1224) ' -Quiet)) {
+    throw 'Missing diagnostic for a locked launcher'
+}
+if (Get-ChildItem $dir -Filter '.update-*' -Force) { throw 'Rollback left a workspace' }
 Test-Ocaso -Expected 'Actualizar Shortcnt' -RetryAfterQuit
+Assert-InstalledLauncher
+if (Get-ChildItem $dir -Filter '.update-*' -Force) { throw 'Commit left a workspace' }
+
+# The in-app updater must wait for the old process and respect update-on-exit.
+$waiter = Start-Process pwsh -ArgumentList '-NoProfile -NonInteractive -Command Start-Sleep -Seconds 4' -PassThru
+$updater = Start-Process $setup -ArgumentList "/S /SHORTCNT-PID=$($waiter.Id) /SHORTCNT-RESTART=0" -PassThru
+if ($updater.WaitForExit(1500)) { throw 'Update did not wait for the launcher' }
+if (!$waiter.WaitForExit(12000) -or !$updater.WaitForExit(30000) -or $updater.ExitCode -ne 0) {
+    throw 'Deferred update did not complete'
+}
+if (Get-Process shortcnt -ErrorAction SilentlyContinue) { throw 'Update-on-exit opened Shortcnt' }
 Assert-InstalledLauncher
 Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1033'
 Test-Ocaso -Expected 'Reinstall Shortcnt' -Cancel
@@ -214,7 +236,7 @@ if ((Get-Content -LiteralPath $customIcon) -cne '<svg/>') { throw 'Custom icon c
 if (Test-Path "$dir\papirus\whatsapp.svg") { throw 'Bundled icon left after uninstall' }
 Remove-Item -LiteralPath $customIcon
 
-New-Item -ItemType Directory -Path $data | Out-Null
+New-Item -ItemType Directory -Path $data -Force | Out-Null
 Set-Content "$data\config.toml" 'start_at_login = true'
 
 # Reproduce the previous per-user installer registration on this runner.
