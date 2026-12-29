@@ -23,9 +23,22 @@ pub enum Language {
     Es,
 }
 
+/// Only an unfinished first run has a step. Older profiles are already set up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SetupStep {
+    Welcome,
+    Agents,
+    Provider,
+    Shortcuts,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
+    pub display_name: String,
+    pub agents_enabled: bool,
+    pub setup_step: Option<SetupStep>,
     pub hotkey: String,
     pub agents_hotkey: String,
     pub quick_select: bool,
@@ -38,6 +51,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            display_name: String::new(),
+            agents_enabled: true,
+            setup_step: None,
             hotkey: "Alt+Space".into(),
             agents_hotkey: String::new(),
             quick_select: false,
@@ -46,6 +62,25 @@ impl Default for Settings {
             start_at_login: false,
             folders: vec![],
         }
+    }
+}
+
+impl Settings {
+    pub fn active_agents_hotkey(&self) -> &str {
+        if self.agents_enabled {
+            &self.agents_hotkey
+        } else {
+            ""
+        }
+    }
+
+    pub fn set_display_name(&mut self, text: &str) -> bool {
+        let name = text.trim();
+        if name.chars().count() > 48 || name.contains(char::is_control) {
+            return false;
+        }
+        self.display_name = name.into();
+        true
     }
 }
 
@@ -144,6 +179,8 @@ impl Profile {
         if first_run {
             // Existing profiles keep their launcher shortcut, including the legacy default.
             config.hotkey.clear();
+            config.agents_enabled = false;
+            config.setup_step = Some(SetupStep::Welcome);
             if let Some(language) = initial_language() {
                 config.language = language;
             }
@@ -246,6 +283,45 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn setup_resumes_and_does_not_run_after_completion() {
+        let base = std::env::temp_dir().join(format!("shortcnt-setup-{}", std::process::id()));
+        let mut profile = Profile::open(&base).unwrap();
+        let config = &mut profile.config;
+        assert_eq!(config.setup_step, Some(SetupStep::Welcome));
+        assert!(!config.agents_enabled);
+        assert!(config.set_display_name(""));
+        assert!(config.set_display_name("  José  "));
+        assert!(!config.set_display_name("Long\nName"));
+        assert!(!config.set_display_name(&"x".repeat(49)));
+        assert_eq!(config.display_name, "José");
+        config.agents_hotkey = "Ctrl+Space".into();
+        assert_eq!(config.active_agents_hotkey(), "");
+        config.agents_enabled = true;
+        let file = profile.dir.join("config.toml");
+        for step in [
+            Some(SetupStep::Agents),
+            Some(SetupStep::Provider),
+            Some(SetupStep::Shortcuts),
+            None,
+        ] {
+            config.setup_step = step;
+            save(&file, config).unwrap();
+            let reopened = Profile::open(&base).unwrap();
+            assert!(!reopened.first_run);
+            assert_eq!(reopened.config, *config);
+            assert_eq!(reopened.config.active_agents_hotkey(), "Ctrl+Space");
+        }
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn upgrades_keep_agent_access_without_replaying_setup() {
+        let config: Settings = toml::from_str("agents_hotkey = 'Alt+G'").unwrap();
+        assert_eq!(config.setup_step, None);
+        assert_eq!(config.active_agents_hotkey(), "Alt+G");
+    }
 
     #[test]
     fn installer_language_only_applies_to_a_new_profile() {

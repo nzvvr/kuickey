@@ -51,9 +51,11 @@ fn serve(
     rx: mpsc::Receiver<Value>,
     emit: impl Fn(Value) + Send + 'static,
 ) -> io::Result<()> {
+    // Missing runtime is a normal first-run state. Probing for it should
+    // not create a Codex profile when the user defers installation.
+    let mut command = executable(home)?;
     let cwd = home.join("empty");
     std::fs::create_dir_all(&cwd)?;
-    let mut command = executable(home)?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

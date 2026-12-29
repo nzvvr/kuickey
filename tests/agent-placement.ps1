@@ -79,19 +79,50 @@ $start.Environment['PATH'] = "$env:SystemRoot\System32"
 $dir = $root.CreateSubdirectory('Shortcnt').FullName
 $app = [Diagnostics.Process]::Start($start)
 try {
-    # A clean profile opens Settings. The third row, right below both
-    # shortcuts, opens the account menu without ever starting a download.
-    $hwnd = Wait-Panel $false 368
-    if (Test-Path "$dir\codex") { throw 'The initial settings screen started Codex' }
-    Click-Panel $hwnd 440 266
-    $hwnd = Wait-Panel $false 222
-    Click-Panel $hwnd 440 82 # Skip for now
-    $hwnd = Wait-Panel $false 368
-    if ((Test-Path "$dir\codex\runtime") -or (Test-Path "$dir\agents.json")) {
-        throw 'Skipping provider setup installed Codex or created a conversation'
+    # Enter a local display name using WM_CHAR and take the launcher-only path.
+    $hwnd = Wait-Panel $false 196
+    foreach ($letter in 'Lia'.ToCharArray()) {
+        [void][PanelTest]::PostMessageW($hwnd, 0x102, [IntPtr][int]$letter, [IntPtr]1)
     }
-    Click-Panel $hwnd 702 26 # Back to search
+    Click-Panel $hwnd 440 26
+    $hwnd = Wait-Panel $false 182
+    Click-Panel $hwnd 440 26 # Launcher only
+    $hwnd = Wait-Panel $false 220
+    Click-Panel $hwnd 440 26 # Finish, without assigning any global keys
     $hwnd = Wait-Panel $false 52
+    $config = Get-Content "$dir\config.toml" -Raw
+    if ($config -notmatch 'display_name = "Lia"' -or $config -notmatch 'agents_enabled = false' -or
+        $config -match 'setup_step' -or (Test-Path "$dir\codex")) {
+        throw "The launcher-only path did not preserve the expected settings. $config"
+    }
+
+    # Completed setup must not run on every launch. Reopen it from Settings
+    # to enable Agents and defer the optional download.
+    $app.Kill()
+    $app.WaitForExit()
+    $app.Dispose()
+    $app = [Diagnostics.Process]::Start($start)
+    $hwnd = Wait-Panel $false 52
+    Click-Panel $hwnd 22 26
+    $hwnd = Wait-Panel $false 368
+    Click-Panel $hwnd 440 304 # Initial setup follows the launcher shortcut
+    $hwnd = Wait-Panel $false 196
+    Click-Panel $hwnd 440 26
+    $hwnd = Wait-Panel $false 182
+    Click-Panel $hwnd 440 64 # Use agents
+    $hwnd = Wait-Panel $false 258
+    Click-Panel $hwnd 440 26 # Skip for now
+    $hwnd = Wait-Panel $false 258
+    if ((Get-Content "$dir\config.toml" -Raw) -notmatch 'setup_step = "shortcuts"') {
+        throw 'The provider step did not advance to the two shortcuts'
+    }
+    Click-Panel $hwnd 440 26 # Finish opens Search
+    $hwnd = Wait-Panel $false 52
+    $config = Get-Content "$dir\config.toml" -Raw
+    if ($config -notmatch 'agents_enabled = true' -or $config -match 'setup_step' -or
+        (Test-Path "$dir\codex\runtime") -or (Test-Path "$dir\agents.json")) {
+        throw 'Deferring provider setup should enable Agents without installing Codex or creating a chat'
+    }
     Click-Panel $hwnd 80 26 # Agents, immediately left of Settings
     $hwnd = Wait-Panel $true
     # Exercise both WM_HOTKEY routes without registering global keys.

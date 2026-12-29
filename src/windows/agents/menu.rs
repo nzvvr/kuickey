@@ -35,6 +35,7 @@ pub(super) enum Action {
     Propose(bool),
     Connect,
     CancelLogin,
+    ContinueSetup,
     Logout,
     Refresh,
     Install,
@@ -401,26 +402,31 @@ impl Panel {
         if self.mode == Mode::Providers {
             // Enter should complete setup after sign-in, and leave a
             // pending browser login running when returning to Settings.
+            let next = if self.config.setup_step.is_some() {
+                ContinueSetup
+            } else {
+                Back
+            };
             let background = self.tr("Continue in the background", "Continuar en segundo plano");
             if rpc.status == Status::Ready {
                 rows.insert(
                     0,
-                    Row::new(self.tr("Done", "Listo"), Icon::TICK, Back)
+                    Row::new(self.tr("Done", "Listo"), Icon::TICK, next)
                         .detail(self.provider_status()),
                 );
             } else if rpc.status == Status::WaitingForLogin {
                 rows.insert(
                     0,
-                    Row::new(background, Icon::BACK, Back)
+                    Row::new(background, Icon::BACK, next)
                         .detail(self.tr("Finish in the browser", "Termina en el navegador")),
                 );
             } else if a.installing.is_some() {
-                rows.push(Row::new(background, Icon::BACK, Back));
+                rows.push(Row::new(background, Icon::BACK, next));
             } else {
                 rows.push(Row::new(
                     self.tr("Skip for now", "Omitir por ahora"),
                     Icon::BACK,
-                    Back,
+                    next,
                 ));
             }
         }
@@ -458,6 +464,10 @@ impl Panel {
         let mut close = true;
         match action {
             None => return,
+            ContinueSetup => {
+                self.finish_provider_setup(window, cx);
+                return;
+            }
             Back => {
                 a.menus.pop();
                 close = false;

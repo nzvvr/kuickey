@@ -1,5 +1,5 @@
 //! Keyboard navigation, shortcut capture and changes to launcher settings.
-use super::{Event, Mode, Panel, shell};
+use super::{Event, Mode, Panel, setup::SetupAction, shell};
 use gpui::{Context, KeystrokeEvent, Modifiers, PathPromptOptions, Window};
 use shortcnt::settings::{self, Language, Settings, Theme};
 use std::{path::PathBuf, time::Instant};
@@ -33,6 +33,7 @@ impl PendingSearch {
 
 #[derive(Clone)]
 pub(super) enum Setting {
+    Setup(SetupAction),
     Hotkey,
     AgentsHotkey,
     Providers,
@@ -50,13 +51,18 @@ pub(super) enum Setting {
 
 impl Panel {
     pub(super) fn options(&self) -> Vec<Setting> {
-        let mut rows = vec![
-            Setting::Hotkey,
-            Setting::AgentsHotkey,
-            Setting::Providers,
-            Setting::OpenAgents,
-            Setting::Update,
-        ];
+        if let Some(step) = self.config.setup_step {
+            return self.setup_options(step);
+        }
+        let mut rows = vec![Setting::Hotkey];
+        if self.config.agents_enabled {
+            rows.extend([
+                Setting::AgentsHotkey,
+                Setting::Providers,
+                Setting::OpenAgents,
+            ]);
+        }
+        rows.extend([Setting::Setup(SetupAction::Restart), Setting::Update]);
         if matches!(self.update, super::updates::State::Ready(_)) {
             rows.push(Setting::OnExit);
         }
@@ -83,12 +89,22 @@ impl Panel {
         rows
     }
 
-    fn apply(&mut self, next: Settings, window: &mut Window, cx: &mut Context<Self>) {
-        let agents = matches!(self.options().get(self.cursor), Some(Setting::AgentsHotkey));
+    pub(super) fn apply(
+        &mut self,
+        mut next: Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let agents = self.config.agents_enabled != next.agents_enabled
+            || (self.mode == Mode::Capture
+                && matches!(self.options().get(self.cursor), Some(Setting::AgentsHotkey)));
         let (old, new) = if agents {
-            (&self.config.agents_hotkey, &next.agents_hotkey)
+            (
+                self.config.active_agents_hotkey(),
+                next.active_agents_hotkey(),
+            )
         } else {
-            (&self.config.hotkey, &next.hotkey)
+            (self.config.hotkey.as_str(), next.hotkey.as_str())
         };
         let key_changed = old != new;
         // A saved shortcut may have failed to register at startup. Capturing
@@ -97,21 +113,29 @@ impl Panel {
         if capture {
             self.mode = Mode::Settings;
         }
+        let mut shortcut_conflict = false;
         if (capture || key_changed) && !self.native.register(new, agents) {
-            self.hotkey_error();
-            cx.notify();
-            return;
+            if !self.config.agents_enabled && next.agents_enabled {
+                // Another app (or the launcher itself) may now own a dormant
+                // shortcut. Let the user assign a new one in the next step.
+                next.agents_hotkey.clear();
+                shortcut_conflict = true;
+            } else {
+                self.hotkey_error();
+                cx.notify();
+                return false;
+            }
         }
         if capture && !key_changed {
             self.status = None;
             cx.notify();
-            return;
+            return true;
         }
         let startup = next.start_at_login != self.config.start_at_login;
         if startup && shell::set_startup(next.start_at_login).is_err() {
             self.write_error();
             cx.notify();
-            return;
+            return false;
         }
         if settings::save(&self.dir.join("config.toml"), &next).is_err() {
             if key_changed {
@@ -122,16 +146,23 @@ impl Panel {
             }
             self.write_error();
             cx.notify();
-            return;
+            return false;
         }
         if self.config.folders != next.folders {
             self.rows_revision += 1;
             self.worker.folders(next.folders.clone());
         }
         self.config = next;
-        self.cursor = self.cursor.min(self.options().len() - 1);
+        self.cursor = self.cursor.min(self.options().len().saturating_sub(1));
         self.status = None;
+        if shortcut_conflict {
+            self.note(
+                "Previous agent shortcut unavailable. Choose a new one in the next step.",
+                "El atajo anterior de Agentes está ocupado. Elige otro en el paso siguiente.",
+            );
+        }
         self.appearance(window, cx);
+        true
     }
 
     pub(super) fn setting(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -140,6 +171,7 @@ impl Panel {
             return;
         };
         match option {
+            Setting::Setup(action) => return self.setup_action(action, window, cx),
             Setting::Update => {
                 if matches!(self.update, super::updates::State::Ready(_)) {
                     self.quit_or_update(true, window, cx);
@@ -259,6 +291,12 @@ impl Panel {
 
     pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.status = None;
+        if self.mode != Mode::Capture
+            && let Some(step) = self.config.setup_step
+        {
+            self.setup_back(step, window, cx);
+            return;
+        }
         match self.mode {
             Mode::Agents | Mode::Search => self.hide(window, cx),
             Mode::Providers => {
@@ -314,7 +352,7 @@ impl Panel {
             self.selected = index;
             cx.notify();
             self.execute(window, cx);
-        } else if ctrl && key == "," {
+        } else if ctrl && key == "," && self.config.setup_step.is_none() {
             self.switch(Mode::Settings, window, cx);
         } else if ctrl && key == "k" && !self.hits.is_empty() && self.mode == Mode::Search {
             self.switch(Mode::Actions, window, cx);

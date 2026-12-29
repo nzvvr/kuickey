@@ -13,8 +13,12 @@ pub(super) struct NumberKeys {
 
 impl Panel {
     pub(super) fn agent_digit(&self, index: usize) -> Option<usize> {
-        NumberKeys::for_rows(0, 0..9, [&self.config.hotkey, &self.config.agents_hotkey])
-            .digit(index)
+        NumberKeys::for_rows(
+            0,
+            0..9,
+            [&self.config.hotkey, self.config.active_agents_hotkey()],
+        )
+        .digit(index)
     }
 
     pub(super) fn number_keys(&self) -> NumberKeys {
@@ -33,7 +37,7 @@ impl Panel {
         NumberKeys::for_rows(
             self.rows_revision,
             visible_rows(centers, viewport),
-            [&self.config.hotkey, &self.config.agents_hotkey],
+            [&self.config.hotkey, self.config.active_agents_hotkey()],
         )
     }
 }

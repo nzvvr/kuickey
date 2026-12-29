@@ -6,6 +6,7 @@ mod number_keys;
 mod papirus;
 mod placement;
 mod rows;
+mod setup;
 mod shell;
 mod ui;
 mod updates;
@@ -165,6 +166,7 @@ struct Panel {
     prefs: Arc<Preferences>,
     worker: Worker,
     input: Entity<InputState>,
+    setup_name: Option<Entity<InputState>>,
     focus: FocusHandle,
     mode: Mode,
     visible: bool,
@@ -218,6 +220,10 @@ impl Panel {
                     && !this.input.read(cx).is_composing()
                     && !this.agents.input.read(cx).is_composing()
                     && !this.agents.name.read(cx).is_composing()
+                    && !this
+                        .setup_name
+                        .as_ref()
+                        .is_some_and(|name| name.read(cx).is_composing())
                     && key.input_preference != InputPreference::CharacterInput
                 {
                     this.key(key, window, cx);
@@ -281,6 +287,7 @@ impl Panel {
             config,
             prefs: Arc::new(prefs),
             input,
+            setup_name: None,
             focus: cx.focus_handle(),
             mode: Mode::Search,
             visible: false,
@@ -312,7 +319,9 @@ impl Panel {
             this.write_error();
         }
         let registered = this.native.register(&this.config.hotkey, false)
-            & this.native.register(&this.config.agents_hotkey, true);
+            & this
+                .native
+                .register(this.config.active_agents_hotkey(), true);
         if !registered {
             this.hotkey_error();
         }
@@ -320,7 +329,12 @@ impl Panel {
         if update_failed {
             this.update = updates::State::Failed;
         }
-        if first_run || recovered || !registered || update_failed {
+        if first_run
+            || this.config.setup_step.is_some()
+            || recovered
+            || !registered
+            || update_failed
+        {
             let _ = tx.try_send(Event::Settings);
         } else if !std::env::args_os().any(|s| s == "--background") {
             let _ = tx.try_send(Event::Show);
@@ -353,7 +367,10 @@ impl Panel {
             Language::En => false,
             Language::System => unsafe { GetUserDefaultUILanguage() & 0x3ff == 0x0a },
         };
-        native::language(self.es);
+        native::menu_preferences(
+            self.es,
+            self.config.agents_enabled && self.config.setup_step.is_none(),
+        );
         self.dark = match self.config.theme {
             Theme::Dark => true,
             Theme::Light => false,
@@ -396,6 +413,11 @@ impl Panel {
             Event::AgentDownload(percent) => self.agent_progress(percent, cx),
             Event::AgentInstalled(result) => self.agent_installed(result, cx),
             Event::AgentFolder(result) => self.agent_folder(result, window, cx),
+            Event::Agents | Event::ToggleAgents
+                if !self.config.agents_enabled || self.config.setup_step.is_some() =>
+            {
+                self.show(true, Instant::now(), window, cx)
+            }
             Event::Agents => self.show_agents(window, cx),
             Event::ToggleAgents | Event::Toggle(_) if self.mode == Mode::Capture => {
                 let agents = matches!(
@@ -552,6 +574,10 @@ impl Panel {
             self.agents.persist(&self.dir);
         }
         self.present(false, window, cx);
+        if let Some(step) = self.config.setup_step {
+            self.enter_setup(step, window, cx);
+            return;
+        }
         let _ = self.worker.index.send(Index::Opened);
         self.switch(
             if settings {

@@ -32,13 +32,14 @@ impl Panel {
         let kind = match item {
             Setting::Hotkey | Setting::AgentsHotkey => RowKind::Shortcut,
             Setting::QuickSelect => RowKind::QuickSelect,
-            Setting::Providers | Setting::OpenAgents => RowKind::Submenu,
+            Setting::Providers | Setting::OpenAgents | Setting::Setup(_) => RowKind::Submenu,
             _ => RowKind::Standard,
         };
         let system = self.tr("System", "Sistema");
         let yes = self.tr("On", "Sí");
         let no = self.tr("Off", "No");
         let (icon, label, detail) = match item {
+            Setting::Setup(action) => self.setup_label(action),
             Setting::Hotkey => (
                 Icon::KEYBOARD,
                 self.tr("Launcher shortcut", "Atajo del buscador").into(),

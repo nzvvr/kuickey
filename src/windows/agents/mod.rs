@@ -115,6 +115,16 @@ impl Agents {
             self.store_error = self.book.save(&dir.join("agents.json")).is_err();
         }
     }
+    pub(super) fn disconnect(&mut self) {
+        // Ignore late messages from the old server. Dropping the transport
+        // disconnects its worker without waiting in the UI thread.
+        self.epoch += 1;
+        self.transport = None;
+        self.rpc = Codex::default();
+        self.menus.clear();
+        self.error = None;
+    }
+
     pub(super) fn busy_for_update(&self) -> bool {
         self.installing.is_some()
             || self.book.chats.iter().any(|c| c.running)
@@ -336,6 +346,16 @@ impl Panel {
                 a.rpc = Codex::default();
                 a.persist(&self.dir);
             }
+        }
+        if !self.visible
+            && self.config.setup_step == Some(shortcnt::settings::SetupStep::Provider)
+            && previous == Status::WaitingForLogin
+            && a.rpc.status != previous
+        {
+            // Opening the browser hides the popup. Bring the pending setup
+            // back on completion without stealing focus during normal chats.
+            self.show(true, std::time::Instant::now(), window, cx);
+            return;
         }
         if self.mode == Mode::Providers && previous != a.rpc.status {
             // Discard the previous selection and any in-flight mouse press

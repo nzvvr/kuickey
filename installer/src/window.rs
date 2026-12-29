@@ -128,6 +128,18 @@ impl Window {
                 ],
             );
         }
+        if self.page.get() == Page::Ready && self.plan == Plan::Install {
+            return self.text(
+                [
+                    "Instalación completada. Abre Shortcnt",
+                    "para configurar tus preferencias.",
+                ],
+                [
+                    "Installation complete. Open Shortcnt",
+                    "to set up your preferences.",
+                ],
+            );
+        }
         if self.page.get() == Page::Ready {
             return self.text(
                 [

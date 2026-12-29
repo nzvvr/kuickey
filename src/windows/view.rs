@@ -41,13 +41,15 @@ impl Panel {
                             .child(gpui_base::input::Input::new(&self.input)),
                     ),
             )
-            .child(
-                button("open-agents")
-                    .text_color(rgb(p.muted))
-                    .on_click(cx.listener(|this, _, window, cx| this.show_agents(window, cx)))
-                    .child(Icon::CHAT.render(p.text, false))
-                    .child(self.tr("Agents", "Agentes")),
-            )
+            .when(self.config.agents_enabled, |d| {
+                d.child(
+                    button("open-agents")
+                        .text_color(rgb(p.muted))
+                        .on_click(cx.listener(|this, _, window, cx| this.show_agents(window, cx)))
+                        .child(Icon::CHAT.render(p.text, false))
+                        .child(self.tr("Agents", "Agentes")),
+                )
+            })
             .child(
                 button("settings")
                     .on_click(
@@ -139,6 +141,9 @@ impl Panel {
         }
         for (i, row) in rows.into_iter().enumerate() {
             list = list.child(self.entry(i, row, index == i, p, cx));
+        }
+        if let Some(step) = self.config.setup_step {
+            return self.setup_card(step, p, cx).child(list);
         }
         p.menu().child(list).child(self.footer(p, index, count, cx))
     }
@@ -318,7 +323,9 @@ impl Render for Panel {
             .when(show_card && self.mode != Mode::Providers, |layout| {
                 layout.child(self.options_card(rows, p, cx))
             })
-            .child(self.bottom_bar(p, window, cx))
+            .when(self.config.setup_step.is_none(), |d| {
+                d.child(self.bottom_bar(p, window, cx))
+            })
             .on_children_prepainted(move |cards, window, cx| {
                 if let Some(panel) = panel.upgrade() {
                     let panel = panel.read(cx);

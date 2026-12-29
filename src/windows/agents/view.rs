@@ -316,6 +316,11 @@ impl Panel {
                 },
             ));
         }
+        if self.mode == Mode::Providers
+            && let Some(step) = self.config.setup_step
+        {
+            return self.setup_card(step, p, cx).child(list);
+        }
         p.menu().flex_none().child(list)
     }
     pub(in crate::platform) fn provider_menu(

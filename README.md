@@ -20,7 +20,13 @@ Choose a Windows package under **Assets** in [GitHub Releases](https://github.co
 
 **Upgrading from Kuickey?** Quit it from the tray first. The installer replaces the default installation and moves its login entry. For a portable copy, launch `shortcnt.exe` from the new ZIP. On first launch, Shortcnt copies your settings, favorites and pins from `%LOCALAPPDATA%\Kuickey` and leaves the originals there.
 
-Both versions use the same settings. On a fresh installation, choose which folders to include in Settings. Desktop, Documents and Downloads are suggestions. Leave all of them off for application search only. Press Esc to switch to the search field.
+## First launch
+
+1. Enter an optional display name. Shortcnt keeps it on this device.
+2. Choose **Launcher only** for local search or **Use agents** to set up OpenAI. You can defer the download and sign-in.
+3. Choose your shortcuts and whether to start with Windows. **Finish and open launcher** opens the search field immediately. You can leave shortcuts unassigned and use the tray.
+
+If you close Shortcnt during setup, it resumes at the saved step. Upgrades keep existing settings. Run the wizard again from **Settings → Initial setup**. Both packages use the same profile. To include folders in search, open Settings with Ctrl + comma and select the folders you want.
 
 | Shortcut | Action |
 | --- | --- |
@@ -56,7 +62,7 @@ Choose **Update and restart** or turn on **Update on exit** for the current sess
 
 ## Agents (alpha)
 
-On first launch, **Agent providers** appears directly below the two shortcuts in Settings. Choose **OpenAI** to set up Codex or **Skip for now** to keep using the local launcher. Return to **Settings → Agent providers** at any time, including after an upgrade.
+Select **Use agents** in initial setup. Choose **OpenAI** to set up Codex or **Skip for now** to connect later from **Settings → Agent providers**. To hide the agent controls and disable the agent shortcut, run **Initial setup** again and select **Launcher only**. This keeps local chats and the provider account.
 
 Open **Agents** next to the settings button in the launcher, choose **Open Agents** in Settings or use the tray menu. **Agents shortcut** is optional. The version in Settings identifies the running copy. If you have an old portable copy running, quit from the tray before launching a newer copy.
 

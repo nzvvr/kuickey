@@ -28,10 +28,12 @@ const TRAY: u32 = WM_APP + 47;
 const SHOW: u32 = WM_APP + 48;
 thread_local! {
     static SENDER: RefCell<Option<Sender<Event>>> = const {RefCell::new(None)};
+    static AGENTS_ENABLED: Cell<bool> = const {Cell::new(false)};
     static SPANISH: Cell<bool> = const {Cell::new(false)};
     static TASKBAR: Cell<u32> = const {Cell::new(0)};
 }
-pub fn language(es: bool) {
+pub fn menu_preferences(es: bool, agents_enabled: bool) {
+    AGENTS_ENABLED.set(agents_enabled);
     SPANISH.set(es)
 }
 
@@ -359,6 +361,9 @@ fn menu(hwnd: HWND) {
             ]
         };
         for (i, label) in labels.iter().enumerate() {
+            if i == 1 && !AGENTS_ENABLED.get() {
+                continue;
+            }
             let _ = AppendMenuW(menu, MF_STRING, i + 1, &HSTRING::from(*label));
         }
         let mut cursor = POINT::default();
