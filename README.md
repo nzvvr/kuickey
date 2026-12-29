@@ -48,6 +48,12 @@ Search results use a local selection of [Papirus](https://github.com/PapirusDeve
 
 The calculator supports `+ - * / ^`, parentheses, postfix percentages, decimal points or commas, `pi`, `e`, `sqrt`, `cbrt`, `abs`, `round`, `exp`, `ln`, `log` (base 10), `log2`, and trigonometric and inverse trigonometric functions in radians. Try `200*15%`, `12*3` and `sin(pi/2)`. Results use floating-point arithmetic. Incomplete or invalid expressions don't produce a calculator row.
 
+## Updates
+
+In an installed copy, select **Settings → Check for updates**. This contacts GitHub only on request and downloads a newer installer in the background. Stable builds skip prereleases. Shortcnt checks the size and SHA-256 against the GitHub release asset metadata. The alpha installer is unsigned. A portable copy opens the releases page for manual download.
+
+Choose **Update and restart** or turn on **Update on exit** for the current session. Quit from the system tray to install without reopening Shortcnt. Hiding the panel keeps it running. Finish agent work and answer outstanding questions before updating.
+
 ## Agents (alpha)
 
 Open **Agents** next to the settings button in the launcher, choose **Open Agents** in Settings or use the tray menu. **Agents shortcut** is optional. The version in Settings identifies the running copy. If you have an old portable copy running, quit from the tray before launching a newer copy.

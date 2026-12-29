@@ -27,6 +27,7 @@ pub(super) struct Row {
 
 impl Panel {
     fn setting_row(&self, item: Setting) -> Row {
+        use super::updates::State;
         let kind = match item {
             Setting::Hotkey | Setting::AgentsHotkey => RowKind::Shortcut,
             Setting::QuickSelect => RowKind::QuickSelect,
@@ -45,6 +46,44 @@ impl Panel {
                 Icon::KEYBOARD,
                 self.tr("Agents shortcut", "Atajo de agentes").into(),
                 self.config.agents_hotkey.as_str(),
+            ),
+            Setting::Update => {
+                let (label, detail) = match &self.update {
+                    State::Idle => (
+                        self.tr("Check for updates", "Buscar actualizaciones"),
+                        concat!("v", env!("CARGO_PKG_VERSION")),
+                    ),
+                    State::Checking => (
+                        self.tr("Checking for updates…", "Buscando actualizaciones…"),
+                        "",
+                    ),
+                    State::Downloading => (
+                        self.tr("Downloading update…", "Descargando actualización…"),
+                        "",
+                    ),
+                    State::Current => (
+                        self.tr("Check for updates", "Buscar actualizaciones"),
+                        self.tr("Up to date", "Al día"),
+                    ),
+                    State::Failed => (
+                        self.tr("Retry update", "Reintentar actualización"),
+                        self.tr("See update.log", "Ver update.log"),
+                    ),
+                    State::Ready(package) => (
+                        self.tr("Update and restart", "Actualizar y reiniciar"),
+                        package.version.as_str(),
+                    ),
+                };
+                (Icon::ARROW_DOWN, label.into(), detail)
+            }
+            Setting::OnExit => (
+                Icon::STARTUP,
+                self.tr("Update on exit", "Actualizar al salir").into(),
+                if matches!(&self.update,State::Ready(p) if p.on_exit) {
+                    yes
+                } else {
+                    no
+                },
             ),
             Setting::OpenAgents => (
                 Icon::CHAT,

@@ -270,7 +270,7 @@ fn reveal(path: &Path) -> bool {
     }
 }
 
-pub fn installer_language() -> Option<Language> {
+fn installation() -> Option<windows_registry::Key> {
     let key = CURRENT_USER
         .open(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Shortcnt")
         .ok()?;
@@ -283,6 +283,15 @@ pub fn installer_language() -> Option<Language> {
     {
         return None;
     }
+    Some(key)
+}
+
+pub fn installed_launcher() -> bool {
+    installation().is_some()
+}
+
+pub fn installer_language() -> Option<Language> {
+    let key = installation()?;
     // MUI stores the decimal IDs of the English and Spanish NSIS language files.
     match key.get_string("InstallerLanguage").ok()?.as_str() {
         "1033" => Some(Language::En),

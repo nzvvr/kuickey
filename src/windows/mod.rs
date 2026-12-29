@@ -7,6 +7,7 @@ mod papirus;
 mod placement;
 mod rows;
 mod shell;
+mod updates;
 mod view;
 mod worker;
 
@@ -46,6 +47,7 @@ enum Event {
     Hide,
     Settings,
     Quit,
+    Update(updates::State),
     Refresh,
     WatchError,
     FoldersChosen(Result<Option<Vec<PathBuf>>, ()>),
@@ -155,6 +157,7 @@ struct Panel {
     _events: Task<()>,
     native: native::Native,
     agents: agents::Agents,
+    update: updates::State,
     dir: PathBuf,
     config: Settings,
     prefs: Arc<Preferences>,
@@ -268,6 +271,7 @@ impl Panel {
         });
         let mut this = Self {
             _events: events,
+            update: updates::State::Idle,
             agents,
             native,
             dir,
@@ -310,7 +314,11 @@ impl Panel {
         if !registered {
             this.hotkey_error();
         }
-        if first_run || recovered || !registered {
+        let update_failed = std::env::args_os().any(|a| a == "--update-failed");
+        if update_failed {
+            this.update = updates::State::Failed;
+        }
+        if first_run || recovered || !registered || update_failed {
             let _ = tx.try_send(Event::Settings);
         } else if !std::env::args_os().any(|s| s == "--background") {
             let _ = tx.try_send(Event::Show);
@@ -410,10 +418,8 @@ impl Panel {
                 self.show(false, t, window, cx)
             }
             Event::Toggle(_) | Event::Hide => self.hide(window, cx),
-            Event::Quit => {
-                self.agents.persist(&self.dir);
-                cx.quit()
-            }
+            Event::Quit => self.quit_or_update(false, window, cx),
+            Event::Update(state) => self.receive_update(state, cx),
             Event::ShellFinished(launch, ok) => {
                 if ok && self.launches.record_success(&launch, &mut self.prefs) {
                     self.save_preferences();

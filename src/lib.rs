@@ -5,3 +5,6 @@ pub mod catalog;
 pub mod engine;
 pub mod search;
 pub mod settings;
+
+#[cfg(windows)]
+pub mod system_tool;

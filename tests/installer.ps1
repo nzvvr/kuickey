@@ -164,19 +164,29 @@ Test-Ocaso -Expected 'Reinstalar Shortcnt'
 Assert-InstalledLauncher
 if ($PreviousZip) {
     Set-PreviousLauncher $PreviousZip "$dir\shortcnt.exe"
+    Set-ItemProperty $uninstall -Name DisplayVersion -Value '0.1.0-alpha.4'
 } else {
-    $fixture = New-TemporaryFile
+    # Recreate the real per-user install, including alpha.4's uninstaller,
+    # registry keys, licenses and shortcut. Never run the old launcher.
+    Invoke-Setup "$dir\Uninstall.exe"
+    $fixture = Join-Path ([IO.Directory]::CreateTempSubdirectory().FullName) 'alpha4-setup.exe'
     try {
-        Invoke-WebRequest -Uri 'https://github.com/nzvvr/shortcnt/releases/download/v0.1.0-alpha.4/shortcnt-windows-x64.zip' -OutFile $fixture.FullName -MaximumRetryCount 2
-        Set-PreviousLauncher $fixture.FullName "$dir\shortcnt.exe"
+        Invoke-WebRequest -Uri 'https://github.com/nzvvr/shortcnt/releases/download/v0.1.0-alpha.4/shortcnt-windows-x64-setup.exe' -OutFile $fixture -MaximumRetryCount 2
+        if ((Get-FileHash $fixture).Hash -ne 'd012cab30f465e56c7aeb306986057c7e18076a15829d6cdd73978b4958c45a5') {
+            throw 'Unexpected alpha.4 installer'
+        }
+        Invoke-Setup $fixture
+        Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1034'
     } finally {
-        Remove-Item -LiteralPath $fixture.FullName
+        if (Test-Path $fixture) { Remove-Item -LiteralPath $fixture }
+        Remove-Item -LiteralPath (Split-Path $fixture)
     }
 }
 $previous = (Get-Item "$dir\shortcnt.exe").VersionInfo.ProductVersion
 if ($previous -cne '0.1.0-alpha.4') { throw 'Missing previous launcher' }
 $previousHash = (Get-FileHash "$dir\shortcnt.exe").Hash
-Set-ItemProperty $uninstall -Name DisplayVersion -Value $previous
+$profileFiles = @('config.toml', 'preferences.toml', 'agents.json')
+foreach ($file in $profileFiles) { Set-Content -LiteralPath "$data\$file" -Value 'unchanged' }
 
 function Assert-PreviousLauncher {
     if ((Get-FileHash "$dir\shortcnt.exe").Hash -ne $previousHash -or
@@ -196,8 +206,18 @@ if (!(Select-String -Path "$data\update.log" -Pattern 'backup-launcher win32=(5|
     throw 'Missing diagnostic for a locked launcher'
 }
 if (Get-ChildItem $dir -Filter '.update-*' -Force) { throw 'Rollback left a workspace' }
+# Fail after the file swap, while NSIS is writing the Start menu entry.
+$linkLock = [IO.File]::Open($shortcut, 'Open', 'Read', 'Read')
+try { Invoke-Setup $setup -ExpectFailure } finally { $linkLock.Dispose() }
+Assert-PreviousLauncher
+if (!(Select-String -Path "$data\update.log" -Pattern 'restored win32=0' -Quiet)) {
+    throw 'Setup did not roll back after registration failed'
+}
 Test-Ocaso -Expected 'Actualizar Shortcnt' -RetryAfterQuit
 Assert-InstalledLauncher
+foreach ($file in $profileFiles) {
+    if ((Get-Content -LiteralPath "$data\$file") -cne 'unchanged') { throw "Changed profile file $file" }
+}
 if (Get-ChildItem $dir -Filter '.update-*' -Force) { throw 'Commit left a workspace' }
 
 # The in-app updater must wait for the old process and respect update-on-exit.

@@ -36,6 +36,8 @@ pub(super) enum Setting {
     Hotkey,
     AgentsHotkey,
     OpenAgents,
+    Update,
+    OnExit,
     QuickSelect,
     Theme,
     Language,
@@ -51,13 +53,19 @@ impl Panel {
             Setting::Hotkey,
             Setting::AgentsHotkey,
             Setting::OpenAgents,
+            Setting::Update,
+        ];
+        if matches!(self.update, super::updates::State::Ready(_)) {
+            rows.push(Setting::OnExit);
+        }
+        rows.extend([
             Setting::QuickSelect,
             Setting::Theme,
             Setting::Language,
             Setting::Startup,
             Setting::Clear,
             Setting::Add,
-        ];
+        ]);
         rows.extend(
             self.suggestions
                 .iter()
@@ -130,6 +138,22 @@ impl Panel {
             return;
         };
         match option {
+            Setting::Update => {
+                if matches!(self.update, super::updates::State::Ready(_)) {
+                    self.quit_or_update(true, window, cx);
+                } else {
+                    self.check_update(cx);
+                }
+                return;
+            }
+            Setting::OnExit => {
+                if let super::updates::State::Ready(package) = &mut self.update {
+                    package.on_exit = !package.on_exit;
+                    self.status = None;
+                    cx.notify();
+                }
+                return;
+            }
             Setting::OpenAgents => {
                 self.show_agents(window, cx);
                 return;

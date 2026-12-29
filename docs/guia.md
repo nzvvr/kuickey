@@ -16,6 +16,23 @@ Si Windows muestra «Windows protegió su PC», [SmartScreen](https://learn.micr
 3. Baja hasta las carpetas sugeridas. Pulsa Enter sobre las que quieras incluir o elige **Añadir carpetas de búsqueda**. Todas están desactivadas al empezar. Las subcarpetas se incluyen automáticamente salvo enlaces y puntos de reanálisis.
 4. Pulsa Esc para ir a la búsqueda. Puedes volver a Configuración con Ctrl + coma o desde el icono de la bandeja. Los ajustes se guardan al cambiarlos.
 
+## Actualizar Shortcnt
+
+Si partes de la alpha.4, abre el instalador nuevo. Si Shortcnt sigue en ejecución, haz clic derecho en su icono junto al reloj, elige **Salir** y pulsa **Reintentar**. Conserva tu instalación anterior y tus archivos de perfil hasta que termine. En **Configuración** puedes comprobar la versión activa.
+
+Para las siguientes actualizaciones, abre **Configuración → Buscar actualizaciones**. Al seleccionarlo se consulta GitHub y se descarga el instalador más reciente compatible en segundo plano. Las versiones estables omiten las versiones de prueba. En una copia portable se abre la página de descargas.
+
+- **Actualizar y reiniciar** guarda los ajustes, las preferencias, las conversaciones y los borradores, cierra Shortcnt y lo vuelve a abrir después de instalar.
+- **Actualizar al salir** queda activado para esta sesión. Elige **Salir** en la bandeja para instalar sin volver a abrir Shortcnt. Puedes desactivar la opción antes de salir. Esc solo oculta el panel.
+
+Termina las tareas activas y responde las preguntas pendientes antes de continuar. Si falla el guardado, la aplicación sigue abierta. El instalador reintenta los bloqueos temporales y conserva un respaldo hasta comprobar el registro de la instalación. Si falla, consulta el último intento con PowerShell.
+
+~~~powershell
+Get-Content "$env:LOCALAPPDATA\Shortcnt\update.log" -Tail 12
+~~~
+
+El registro muestra la operación y, cuando está disponible, el código de Windows. Si se detecta un bloqueo, puede incluir identificadores de los procesos que usan el archivo. Si el instalador avisa que no pudo restaurar todo, conserva la carpeta de respaldo dentro de la instalación.
+
 ## Uso diario
 
 Escribe en la barra de búsqueda situada sobre la barra de tareas. Los resultados aparecen en una tarjeta independiente que crece hacia arriba. Si dejas el campo vacío y no tienes favoritos ni aplicaciones frecuentes, solo verás la barra.

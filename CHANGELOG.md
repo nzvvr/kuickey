@@ -2,6 +2,11 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
+## Unreleased
+
+- Installed copies can check GitHub for a newer version from Settings. Choose to restart immediately or apply the verified update on exit. Active agent turns and pending questions block the update until resolved.
+- Setup stages the file bundle separately, waits for files to become available, restores the previous files if the upgrade fails and records the failing step in the local update log.
+
 ## 0.1.0-alpha.9
 
 - If Shortcnt is running, setup explains how to quit from the system tray and lets you retry in the same window. It checks the launcher before and after replacement and reads back the installed version before offering to open it.

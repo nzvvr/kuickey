@@ -102,6 +102,18 @@ impl Agents {
             self.store_error = self.book.save(&dir.join("agents.json")).is_err();
         }
     }
+    pub(super) fn busy_for_update(&self) -> bool {
+        self.installing.is_some()
+            || self.book.chats.iter().any(|c| c.running)
+            || !self.rpc.questions.is_empty()
+            || self.rpc.status == Status::WaitingForLogin
+    }
+
+    pub(super) fn save_for_update(&mut self, dir: &Path) -> bool {
+        self.persist(dir);
+        !self.store_error
+    }
+
     fn sync(&self, window: &mut Window, cx: &mut Context<Panel>) {
         let text = if self.menu() == Some(Menu::Question) {
             self.question().map_or("", |q| q.draft.as_str())

@@ -172,14 +172,46 @@ FunctionEnd
     ${EndIf}
 !macroend
 
+Function Rollback
+    ${If} $Deployed == "1"
+        StrCpy $0 "rollback"
+        StrCpy $1 "$INSTDIR"
+        ocaso::Page /NOUNLOAD
+        ${If} $0 == "5"
+            StrCpy $SetupError "$(RestoreFailed)"
+            StrCpy $AutoRestart ""
+        ${EndIf}
+        ${If} $PreviousVersion != ""
+            WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "$PreviousVersion"
+            ${If} $PreviousLanguage != ""
+                WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallerLanguage" "$PreviousLanguage"
+            ${EndIf}
+        ${Else}
+            Delete "$SMPROGRAMS\Shortcnt.lnk"
+            DeleteRegKey HKCU "${UNINSTALL_KEY}"
+        ${EndIf}
+    ${EndIf}
+FunctionEnd
+
 Function .onInstSuccess
+    ${If} $AutoRestart == "1"
+        Call ReleaseLauncher
+        ClearErrors
+        Exec '"$INSTDIR\shortcnt.exe"'
+        ${If} ${Errors}
+            !insertmacro Record "relaunch-failed"
+            Call Rollback
+            ${If} $AutoRestart == "1"
+                Exec '"$INSTDIR\shortcnt.exe" --update-failed'
+            ${EndIf}
+            SetErrorLevel 2
+            Return
+        ${EndIf}
+    ${EndIf}
     StrCpy $0 "commit"
     StrCpy $1 "$INSTDIR"
     ocaso::Page /NOUNLOAD
     Call ReleaseLauncher
-    ${If} $AutoRestart == "1"
-        Exec '"$INSTDIR\shortcnt.exe"'
-    ${EndIf}
     ${If} $OcasoActive == "1"
         StrCpy $0 "finish"
         StrCpy $1 ""
@@ -197,22 +229,7 @@ FunctionEnd
 Function .onInstFailed
     ${If} $Deployed == "1"
         !insertmacro Record "registration-failed"
-        StrCpy $0 "rollback"
-        StrCpy $1 "$INSTDIR"
-        ocaso::Page /NOUNLOAD
-        ${If} $0 == "5"
-            StrCpy $SetupError "$(RestoreFailed)"
-            StrCpy $AutoRestart ""
-        ${EndIf}
-        ${If} $PreviousVersion != ""
-            WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayVersion" "$PreviousVersion"
-            ${If} $PreviousLanguage != ""
-                WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallerLanguage" "$PreviousLanguage"
-            ${EndIf}
-        ${Else}
-            Delete "$SMPROGRAMS\Shortcnt.lnk"
-            DeleteRegKey HKCU "${UNINSTALL_KEY}"
-        ${EndIf}
+        Call Rollback
     ${EndIf}
     Call ReleaseLauncher
     ${If} $AutoRestart == "1"
@@ -245,6 +262,18 @@ FunctionEnd
 Section "Shortcnt"
     ; Repeat the check immediately before writing, including /S and the
     ; standard wizard. Another setup may have finished while the UI was open.
+    !insertmacro CheckClosed Kuickey CloseLegacy
+    ; Prevent launches throughout the swap, including with alpha.4.
+    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Shortcnt.Launcher") p.r0 ?e'
+    Pop $1
+    ${If} $0 == 0
+    ${OrIf} $1 == 183
+        StrCpy $SetupError "$(CloseApp)"
+        !insertmacro Record "launcher-busy"
+        MessageBox MB_ICONSTOP|MB_OK "$SetupError" /SD IDOK
+        Abort
+    ${EndIf}
+    StrCpy $LauncherGuard $0
     Call ReadInstalled
     ${If} $3 != ""
         StrCpy $0 "check"
@@ -260,18 +289,6 @@ Section "Shortcnt"
             Abort
         ${EndIf}
     ${EndIf}
-    !insertmacro CheckClosed Kuickey CloseLegacy
-    ; Prevent launches throughout the swap, including with alpha.4.
-    System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\Shortcnt.Launcher") p.r0 ?e'
-    Pop $1
-    ${If} $0 == 0
-    ${OrIf} $1 == 183
-        StrCpy $SetupError "$(CloseApp)"
-        !insertmacro Record "launcher-busy"
-        MessageBox MB_ICONSTOP|MB_OK "$SetupError" /SD IDOK
-        Abort
-    ${EndIf}
-    StrCpy $LauncherGuard $0
     Call ReadInstalled
     StrCpy $PreviousVersion "$3"
     ReadRegStr $PreviousLanguage HKCU "${UNINSTALL_KEY}" "InstallerLanguage"

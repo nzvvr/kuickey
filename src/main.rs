@@ -3,6 +3,9 @@
 #[cfg(any(windows, test))]
 mod launch;
 
+#[cfg(any(windows, test))]
+mod update;
+
 #[cfg(windows)]
 #[path = "windows/mod.rs"]
 mod platform;

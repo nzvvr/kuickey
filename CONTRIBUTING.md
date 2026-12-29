@@ -30,7 +30,7 @@ Follow the [Shortcnt brand guide](assets/brand/) for the Ocaso palette and local
 
 The launcher embeds both SVG logos. Windows uses `shortcnt.ico` for dark surfaces and `shortcnt-light.ico` for light ones. When changing the keycap, export both icons at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. The Ocaso build combines the white SVG and background at 2× resolution. Keep the 164 × 314 px welcome image and 150 × 57 px header in `assets/` for the standard wizard and uninstaller.
 
-For installer changes, run `rustup target add i686-pc-windows-msvc` once and check the plug-in with `cargo clippy --locked -p ocaso --all-targets --target i686-pc-windows-msvc -- -D warnings`. Run `cargo test --locked -p ocaso --lib` on any host to check version comparisons, launcher replacement and corner blending. NSIS stages the executable in the installation folder. Ocaso checks its SHA-256 before and after replacement. Silent setup (`/S`) uses the same checks and exits with an error if the launcher is running.
+For installer changes, run `rustup target add i686-pc-windows-msvc` once and check the plug-in with `cargo clippy --locked -p ocaso --all-targets --target i686-pc-windows-msvc -- -D warnings`. Run `cargo test --locked -p ocaso --lib` on any host to check version comparisons, launcher replacement and corner blending. NSIS extracts the bundle into its private plug-in directory. Ocaso stages the managed files on the install volume, checks the launcher SHA-256 before and after replacement and keeps backups until registration succeeds. Silent setup (`/S`) uses the same checks. The in-app updater provides its PID to wait for exit. Restart Manager diagnoses holders without terminating them.
 
 ## Branches and commits
 
@@ -52,7 +52,7 @@ Commit `Cargo.lock` with dependency changes. For compiler upgrades, update `rust
 
 Pin GitHub Actions to full commit hashes and record their release versions in comments. Windows CI verifies the portable archive and exercises installation, migration, reinstallation and removal on a disposable runner. Run the installer test only in a clean Windows profile because it writes to the Start menu and registry.
 
-The upgrade test downloads the published alpha.4 ZIP, checks its pinned SHA-256 and extracts the previous launcher without running it. To run offline, pass the same archive to `./tests/installer.ps1 -PreviousZip <path>` in PowerShell 7.
+The upgrade test installs the published alpha.4 setup silently after checking its pinned SHA-256. It exercises a lingering file lock, retry, rollback and deferred installation. The old launcher itself is never run. For an offline approximation, pass the published alpha.4 ZIP to `./tests/installer.ps1 -PreviousZip <path>` in PowerShell 7.
 
 ## Performance checks
 
