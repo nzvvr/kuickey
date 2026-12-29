@@ -25,12 +25,15 @@ try {
     $zip = 'dist/shortcnt-windows-x64.zip'
     $files = @(
         $binary, 'LICENSE', 'README.md', 'CONTRIBUTING.md', 'CHANGELOG.md',
-        'docs', 'scripts/measure.ps1', 'assets/papirus', 'assets/fonts/Geist-OFL.txt'
+        'scripts/measure.ps1', 'assets/papirus', 'assets/fonts/Geist-OFL.txt'
     )
     Compress-Archive -LiteralPath $files -DestinationPath $zip -Force
-    # Keep relative logo links working when the docs are opened offline.
+    # Preserve the README links without packaging development notes from docs/.
     $archive = [IO.Compression.ZipFile]::Open((Get-Item $zip).FullName, 'Update')
     try {
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+            $archive, (Get-Item -LiteralPath 'docs/guia.md').FullName, 'docs/guia.md'
+        ) | Out-Null
         foreach ($logo in Get-ChildItem -Path 'assets/brand/shortcnt-*mono-*.svg') {
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
                 $archive, $logo.FullName, "assets/brand/$($logo.Name)"
