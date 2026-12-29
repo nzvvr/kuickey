@@ -2,7 +2,7 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
-## Unreleased
+## 0.1.0-alpha.9
 
 - If Shortcnt is running, setup explains how to quit from the system tray and lets you retry in the same window. It checks the launcher before and after replacement and reads back the installed version before offering to open it.
 - Open Agents directly from the launcher or Settings. The Settings footer shows the running version.
