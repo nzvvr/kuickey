@@ -1,6 +1,6 @@
 //! Codex app-server v2. Only resume thread IDs created by this workspace.
 //! The transport exchanges JSON lines, never shell commands or credentials.
-use super::{Book, Chat};
+use super::{Book, Chat, Provider};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -11,15 +11,7 @@ mod tests;
 mod transport;
 pub use transport::Transport;
 
-#[derive(Clone, Debug)]
-pub struct Model {
-    pub id: String,
-    pub name: String,
-    pub efforts: Vec<String>,
-    pub default_effort: Option<String>,
-    pub fast: bool,
-    pub default: bool,
-}
+pub use super::Model;
 
 fn text(v: &Value, k: &str) -> String {
     v[k].as_str().unwrap_or_default().to_owned()
@@ -194,7 +186,11 @@ impl Codex {
     pub fn start(&mut self, book: &mut Book) -> bool {
         let i = book.active;
         let c = book.chat();
-        if self.status != Status::Ready || c.running || c.draft.trim().is_empty() {
+        if c.provider != Provider::Codex
+            || self.status != Status::Ready
+            || c.running
+            || c.draft.trim().is_empty()
+        {
             return false;
         }
         let Some(model) = self.model(c) else {
@@ -253,7 +249,7 @@ impl Codex {
         let mut params = json!({"threadId":c.thread,"model":c.model,"effort":c.effort,
             "approvalPolicy":"never","sandboxPolicy":{"type":"readOnly","networkAccess":false},
             "serviceTier":if c.fast{Some("fast")}else{None},
-            "input":[{"type":"text","text":message.question}]});
+            "input":[{"type":"text","text":c.prompt(&message.question)}]});
         if c.project.is_none() {
             params["environments"] = json!([])
         }
@@ -338,7 +334,7 @@ impl Codex {
                 self.status = Status::SignedOut;
                 self.models.clear();
                 self.loaded.clear();
-                for chat in &mut b.chats {
+                for chat in b.chats.iter_mut().filter(|c| c.provider == Provider::Codex) {
                     chat.thread = None
                 }
             }
@@ -406,7 +402,10 @@ impl Codex {
             return;
         }
         let index = b.chats.iter().position(|c| {
-            c.running && c.thread.is_some() && c.thread.as_deref() == p["threadId"].as_str()
+            c.provider == Provider::Codex
+                && c.running
+                && c.thread.is_some()
+                && c.thread.as_deref() == p["threadId"].as_str()
         });
         if let Some(id) = v.get("id") {
             if method == "item/tool/requestUserInput"

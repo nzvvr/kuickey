@@ -89,7 +89,7 @@ impl Panel {
                 },
             ),
             Setting::Providers => (
-                Icon::CODEX,
+                Icon::CHAT,
                 self.tr("Agent providers", "Proveedores de Agentes").into(),
                 self.provider_status(),
             ),

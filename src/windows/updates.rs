@@ -182,12 +182,12 @@ impl Panel {
         cx: &mut Context<Self>,
     ) {
         let State::Ready(ready) = &self.update else {
-            self.agents.persist(&self.dir);
+            self.agents.shutdown(&self.dir);
             cx.quit();
             return;
         };
         if !restart && !ready.on_exit {
-            self.agents.persist(&self.dir);
+            self.agents.shutdown(&self.dir);
             cx.quit();
             return;
         }

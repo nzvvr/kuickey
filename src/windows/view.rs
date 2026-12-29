@@ -41,15 +41,6 @@ impl Panel {
                             .child(gpui_base::input::Input::new(&self.input)),
                     ),
             )
-            .when(self.config.agents_enabled, |d| {
-                d.child(
-                    button("open-agents")
-                        .text_color(rgb(p.muted))
-                        .on_click(cx.listener(|this, _, window, cx| this.show_agents(window, cx)))
-                        .child(Icon::CHAT.render(p.text, false))
-                        .child(self.tr("Agents", "Agentes")),
-                )
-            })
             .child(
                 button("settings")
                     .on_click(

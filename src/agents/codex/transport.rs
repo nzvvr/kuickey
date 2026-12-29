@@ -12,38 +12,23 @@ pub struct Transport {
     worker: thread::JoinHandle<()>,
 }
 
+#[cfg(windows)]
+fn executable(home: &Path) -> io::Result<Command> {
+    use crate::agents::{Provider, runtime};
+    runtime::executable(Provider::Codex, home).ok_or_else(|| io::ErrorKind::NotFound.into())
+}
+
+#[cfg(not(windows))]
 fn executable(_home: &Path) -> io::Result<Command> {
-    #[cfg(windows)]
-    if let Some(server) = super::package::installed(_home) {
-        // The standalone server accepts --listen directly.
-        return Ok(Command::new(server));
-    }
-    let dirs = std::env::var_os("PATH").unwrap_or_default();
-    for dir in std::env::split_paths(&dirs).filter(|d| d.is_absolute()) {
-        let exe = dir.join(if cfg!(windows) { "codex.exe" } else { "codex" });
-        if exe.is_file() {
-            let mut cmd = Command::new(exe);
-            cmd.arg("app-server");
-            return Ok(cmd);
-        }
-        // npm installs a .cmd shim on Windows. Invoke the entry point directly
-        // so paths and messages never pass through cmd.exe.
-        #[cfg(windows)]
-        {
-            let script = dir.join("node_modules/@openai/codex/bin/codex.js");
-            if script.is_file()
-                && let Some(node) = std::env::split_paths(&dirs)
-                    .filter(|d| d.is_absolute())
-                    .map(|d| d.join("node.exe"))
-                    .find(|p| p.is_file())
-            {
-                let mut cmd = Command::new(node);
-                cmd.arg(script).arg("app-server");
-                return Ok(cmd);
-            }
-        }
-    }
-    Err(io::ErrorKind::NotFound.into())
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let binary = std::env::split_paths(&path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("codex"))
+        .find(|p| p.is_file())
+        .ok_or(io::ErrorKind::NotFound)?;
+    let mut cmd = Command::new(binary);
+    cmd.arg("app-server");
+    Ok(cmd)
 }
 
 fn serve(

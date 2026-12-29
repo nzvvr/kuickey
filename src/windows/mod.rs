@@ -42,8 +42,8 @@ enum Event {
     Agents,
     ToggleAgents,
     AgentPacket(u64, Result<serde_json::Value, std::io::ErrorKind>),
-    AgentDownload(u8),
-    AgentInstalled(Result<(), shortcnt::agents::codex::package::SetupError>),
+    Client(agents::ClientEvent),
+    ClaudePacket(usize, usize, shortcnt::agents::claude::Packet),
     AgentFolder(Result<Option<Vec<PathBuf>>, ()>),
     Show,
     Hide,
@@ -410,8 +410,8 @@ impl Panel {
             | Event::Hide
                 if self.choosing => {}
             Event::AgentPacket(epoch, packet) => self.agent_packet(epoch, packet, window, cx),
-            Event::AgentDownload(percent) => self.agent_progress(percent, cx),
-            Event::AgentInstalled(result) => self.agent_installed(result, cx),
+            Event::ClaudePacket(index, turn, packet) => self.claude_packet(index, turn, packet, cx),
+            Event::Client(event) => self.client_event(event, window, cx),
             Event::AgentFolder(result) => self.agent_folder(result, window, cx),
             Event::Agents | Event::ToggleAgents
                 if !self.config.agents_enabled || self.config.setup_step.is_some() =>

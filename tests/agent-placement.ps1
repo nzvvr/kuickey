@@ -74,7 +74,10 @@ function Click-Panel([IntPtr]$Window, [int]$FromRight, [int]$FromBottom) {
 $root = [IO.Directory]::CreateTempSubdirectory()
 $start = [Diagnostics.ProcessStartInfo]::new($Launcher)
 $start.UseShellExecute = $false
+# Keep automatic provider detection isolated from the runner's own clients.
 $start.Environment['LOCALAPPDATA'] = $root.FullName
+$start.Environment['APPDATA'] = $root.CreateSubdirectory('Roaming').FullName
+$start.Environment['USERPROFILE'] = $root.CreateSubdirectory('User').FullName
 $start.Environment['PATH'] = "$env:SystemRoot\System32"
 $dir = $root.CreateSubdirectory('Shortcnt').FullName
 $app = [Diagnostics.Process]::Start($start)
@@ -92,7 +95,7 @@ try {
     $hwnd = Wait-Panel $false 52
     $config = Get-Content "$dir\config.toml" -Raw
     if ($config -notmatch 'display_name = "Lia"' -or $config -notmatch 'agents_enabled = false' -or
-        $config -match 'setup_step' -or (Test-Path "$dir\codex")) {
+        $config -match 'setup_step' -or (Test-Path "$dir\codex") -or (Test-Path "$dir\claude")) {
         throw "The launcher-only path did not preserve the expected settings. $config"
     }
 
@@ -120,10 +123,12 @@ try {
     $hwnd = Wait-Panel $false 52
     $config = Get-Content "$dir\config.toml" -Raw
     if ($config -notmatch 'agents_enabled = true' -or $config -match 'setup_step' -or
-        (Test-Path "$dir\codex\runtime") -or (Test-Path "$dir\agents.json")) {
-        throw 'Deferring provider setup should enable Agents without installing Codex or creating a chat'
+        (Test-Path "$dir\codex") -or (Test-Path "$dir\claude") -or (Test-Path "$dir\agents.json")) {
+        throw 'Deferring provider setup should enable Agents without installing either client or creating a chat'
     }
-    Click-Panel $hwnd 80 26 # Agents, immediately left of Settings
+    Click-Panel $hwnd 22 26 # Settings
+    $hwnd = Wait-Panel $false 368
+    Click-Panel $hwnd 440 228 # Open Agents, fourth row, no global shortcut required
     $hwnd = Wait-Panel $true
     # Exercise both WM_HOTKEY routes without registering global keys.
     [void][PanelTest]::PostMessageW($hwnd, 0x312, [IntPtr]1, [IntPtr]::Zero)

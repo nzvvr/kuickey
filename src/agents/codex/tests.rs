@@ -284,3 +284,27 @@ fn interrupt_rejects_late_content_and_does_not_cancel_next_turn() {
     complete(&mut rpc, &mut b, "chat");
     assert!(b.chat().running);
 }
+
+#[test]
+fn returning_from_claude_starts_an_independent_thread_and_logout_preserves_claude() {
+    let mut b = Book::default();
+    let mut rpc = ready(&mut b);
+    b.chat_mut().provider = Provider::Claude;
+    b.chat_mut().draft = "A question".into();
+    assert!(!rpc.start(&mut b));
+    b.chat_mut().submit();
+    b.chat_mut().messages[0].answer = "Claude response".into();
+    b.chat_mut().finish(true);
+    b.chat_mut().thread = Some("claude-only".into());
+    assert!(b.choose_model(Provider::Codex, &rpc.models[0], true));
+    let p = start(&mut rpc, &mut b, "new-codex");
+    let text = p["input"][0]["text"].as_str().unwrap();
+    assert!(text.contains("Claude response"));
+    assert!(!text.contains("claude-only"));
+    complete(&mut rpc, &mut b, "new-codex");
+    assert!(b.chat().handoff.is_none());
+    rpc.logout();
+    reply(&mut rpc, &mut b, "account/logout", json!({}));
+    assert!(b.chat().thread.is_none());
+    assert_eq!(b.chats[0].thread.as_deref(), Some("claude-only"));
+}

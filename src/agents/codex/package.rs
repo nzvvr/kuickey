@@ -58,7 +58,7 @@ fn system_tool(name: &str) -> std::io::Result<std::process::Command> {
     Ok(std::process::Command::new(name))
 }
 
-fn receive(
+pub(crate) fn receive(
     mut source: impl Read,
     mut file: impl Write,
     size: u64,
@@ -95,9 +95,13 @@ fn receive(
 }
 
 #[cfg(windows)]
-fn download(file: File, progress: impl FnMut(u8)) -> Result<(), SetupError> {
-    let url =
-        format!("https://github.com/openai/codex/releases/download/rust-v{VERSION}/{ARCHIVE}");
+pub(crate) fn download(
+    file: File,
+    url: &str,
+    size: u64,
+    digest: [u8; 32],
+    progress: impl FnMut(u8),
+) -> Result<(), SetupError> {
     let mut child = system_tool("curl")
         .map_err(|_| SetupError::Download)?
         .args([
@@ -123,8 +127,8 @@ fn download(file: File, progress: impl FnMut(u8)) -> Result<(), SetupError> {
     let result = receive(
         child.stdout.take().expect("piped stdout"),
         file,
-        SIZE,
-        SHA256,
+        size,
+        digest,
         progress,
     );
     if result.is_err() && child.try_wait().ok().flatten().is_none() {
@@ -182,7 +186,9 @@ fn stage(
 
 #[cfg(windows)]
 pub fn install(home: &Path, progress: impl FnMut(u8)) -> Result<(), SetupError> {
-    stage(home, |file| download(file, progress))
+    let url =
+        format!("https://github.com/openai/codex/releases/download/rust-v{VERSION}/{ARCHIVE}");
+    stage(home, |file| download(file, &url, SIZE, SHA256, progress))
 }
 
 #[cfg(test)]

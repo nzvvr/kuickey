@@ -1,6 +1,6 @@
 use super::{
-    Panel, Status,
-    menu::{Action, Menu},
+    Panel, Provider, State, Status, claude,
+    menu::{Action, Menu, provider_icon},
 };
 use crate::platform::{
     Mode,
@@ -49,7 +49,7 @@ impl Panel {
     fn agent_composer(&self, p: Colors, window: &Window, cx: &Context<Self>) -> Div {
         let a = &self.agents;
         let c = a.book.chat();
-        let model = a.rpc.model(c);
+        let model = a.model();
         let effort = c
             .effort
             .as_deref()
@@ -67,7 +67,18 @@ impl Panel {
                 Action::Stop
             } else if matches!(
                 a.menu(),
-                Some(Menu::Commands | Menu::Slash | Menu::Question)
+                Some(
+                    Menu::Commands
+                        | Menu::Slash
+                        | Menu::Projects
+                        | Menu::Form
+                        | Menu::Question
+                        | Menu::Transfer(_, _)
+                        | Menu::ReviewContext
+                        | Menu::Models(_)
+                        | Menu::Provider
+                        | Menu::Accounts
+                )
             ) {
                 self.agent_selection()
             } else if !c.draft.trim().is_empty() {
@@ -84,41 +95,45 @@ impl Panel {
         .when(!stop, |d| {
             d.child(svg().data(mark).size(px(20.)).text_color(rgb(p.panel)))
         });
-        let toolbar = line()
-            .w_full()
-            .gap(px(6.))
-            .line_height(px(16.))
-            .font_weight(FontWeight::MEDIUM)
-            .text_size(px(12.))
-            .text_color(rgb(p.muted))
-            .child(
-                button("commands", Action::Open(Menu::Commands), cx)
-                    .child(Icon::PLUS.render(p.text, false)),
-            )
-            .child(
-                button("ask", Action::Open(Menu::Approval), cx).child(if c.ask {
-                    self.tr("Ask me", "Pregúntame")
-                } else {
-                    self.tr("Use judgment", "Usar criterio")
-                }),
-            )
-            .child(div().flex_1())
-            .child(
-                button("model", Action::Open(Menu::Session), cx)
-                    .child(Icon::CODEX.render(p.text, false))
-                    .child(
-                        div()
-                            .max_w(px(175.))
-                            .truncate()
-                            .text_color(rgb(p.text))
-                            .child(model.map_or_else(|| "Codex".to_owned(), |m| m.name.clone())),
-                    )
-                    .when_some(effort, |d, e| d.child(self.effort_label(e)))
-                    .when(model.is_some_and(|m| m.fast), |d| {
-                        d.child(Icon::BOLT.render(p.text, c.fast))
+        let toolbar =
+            line()
+                .w_full()
+                .gap(px(6.))
+                .line_height(px(16.))
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(12.))
+                .text_color(rgb(p.muted))
+                .child(
+                    button("commands", Action::Open(Menu::Commands), cx)
+                        .child(Icon::PLUS.render(p.text, false)),
+                )
+                .child(
+                    button("ask", Action::Open(Menu::Approval), cx).child(if c.ask {
+                        self.tr("Ask me", "Pregúntame")
+                    } else {
+                        self.tr("Use judgment", "Usar criterio")
                     }),
-            )
-            .child(send);
+                )
+                .child(div().flex_1())
+                .child(
+                    button("model", Action::Open(Menu::Session), cx)
+                        .child(provider_icon(c.provider).render(p.text, false))
+                        .child(
+                            div()
+                                .max_w(px(175.))
+                                .truncate()
+                                .text_color(rgb(p.text))
+                                .child(model.map_or_else(
+                                    || c.provider.name().to_owned(),
+                                    |m| m.name.clone(),
+                                )),
+                        )
+                        .when_some(effort, |d, e| d.child(self.effort_label(e)))
+                        .when(model.is_some_and(|m| m.fast), |d| {
+                            d.child(Icon::BOLT.render(p.text, c.fast))
+                        }),
+                )
+                .child(send);
         p.input(focused)
             .flex_col()
             .gap(px(8.))
@@ -148,7 +163,14 @@ impl Panel {
                 button("projects", Action::Open(Menu::Projects), cx)
                     .bg(rgb(p.panel))
                     .hover(move |s| s.bg(rgb(p.hover)))
-                    .child(Icon::FOLDER.render(p.text, false))
+                    .child(
+                        if project.is_some() {
+                            Icon::FOLDER
+                        } else {
+                            Icon::CHAT
+                        }
+                        .render(p.text, false),
+                    )
                     .child(div().max_w(px(162.)).truncate().child(project.map_or_else(
                         || self.tr("No project", "Sin proyecto").to_owned(),
                         |v| v.name.clone(),
@@ -274,6 +296,22 @@ impl Panel {
         {
             list = list.child(div().p(px(10.)).child(q.prompt.clone()));
         }
+        if menu == Menu::ReviewContext
+            && let Some(text) = &a.book.chat().handoff
+        {
+            list = list.child(
+                div()
+                    .id("context-preview")
+                    .flex_none()
+                    .max_h(px(132.))
+                    .overflow_y_scroll()
+                    .p(px(10.))
+                    .text_size(px(13.))
+                    .line_height(px(19.))
+                    .text_color(rgb(p.muted))
+                    .child(text.clone()),
+            );
+        }
         if rows.is_empty() && menu != Menu::Question {
             list = list.child(
                 div()
@@ -290,6 +328,11 @@ impl Panel {
                 None
             };
             let open = matches!(row.action, Action::Open(_));
+            let detail = if project.is_some() {
+                p.badge()
+            } else {
+                p.detail()
+            };
             let main = click(
                 ui::option_body(("agent-item", i), !row.sub.is_empty()),
                 row.action,
@@ -297,10 +340,7 @@ impl Panel {
             )
             .child(row.icon.render(p.muted, false))
             .child(p.label(row.title, row.sub, row.selected, self.agent_digit(i)))
-            .child(
-                p.detail()
-                    .child(div().truncate().max_w(px(240.)).child(row.detail)),
-            )
+            .child(detail.child(div().truncate().max_w(px(240.)).child(row.detail)))
             .when(row.selected, |d| d.child(Icon::TICK.render(p.text, false)))
             .when(open, |d| d.child(Icon::RIGHT.render(p.muted, false)));
             list = list.child(p.option(hot, row.selected).child(main).when_some(
@@ -355,14 +395,50 @@ impl Panel {
                 Action::None,
             ));
         }
-        if let Some(err) = a.error.as_ref().or(a.rpc.error.as_ref()) {
+        let chat = a.book.chat();
+        let rpc_error = if chat.provider == Provider::Codex {
+            a.rpc.error.as_ref()
+        } else {
+            None
+        };
+        if let Some(err) = a.error.as_ref().or(rpc_error) {
             return Some((err.clone(), accounts));
         }
         if a.menu().is_some() {
             return None;
         }
-        if let Some(percent) = a.installing {
-            return Some((self.download_status(percent), Action::None));
+        if chat.handoff.is_some() && !chat.running {
+            return Some((
+                self.tr(
+                    "Review context for the next message",
+                    "Revisar contexto del próximo mensaje",
+                )
+                .into(),
+                Action::Open(Menu::ReviewContext),
+            ));
+        }
+        if chat.provider == Provider::Claude {
+            let label = match a.clients.claude {
+                State::Ready => return None,
+                State::Unknown | State::Checking => {
+                    self.tr("Checking Claude Code…", "Comprobando Claude Code…")
+                }
+                State::Installing(percent) => {
+                    return Some((self.download_status(percent), accounts));
+                }
+                State::SigningIn => self.tr(
+                    "Complete sign-in in the browser",
+                    "Completa el inicio de sesión en el navegador",
+                ),
+                State::SignedOut => {
+                    self.tr("Sign in to Claude Code", "Iniciar sesión en Claude Code")
+                }
+                _ => self.tr("Set up Claude Code", "Configurar Claude Code"),
+            };
+            return Some((label.into(), accounts));
+        }
+        if let super::State::Installing(percent) = a.clients.codex {
+            return Some((self.download_status(percent), accounts));
         }
         let title = match a.rpc.status {
             Status::Offline => {
@@ -446,7 +522,14 @@ impl Panel {
                 if !answer.is_empty() {
                     answer.push('\n')
                 }
-                answer.push_str(self.tr("Response interrupted", "Respuesta interrumpida"));
+                use claude::Failure::*;
+                answer.push_str(match m.failure {
+                    Some(Auth)=>self.tr("Sign in to Claude Code to continue","Inicia sesión en Claude Code para continuar"),
+                    Some(Limit)=>self.tr("Check your Claude usage limits","Revisa los límites de uso de Claude"),
+                    Some(Session)=>self.tr("Could not resume this Claude session","No se pudo retomar esta sesión de Claude"),
+                    Some(Start|Response)=>self.tr("Claude Code could not respond. Check your client version, account and model.","Claude Code no pudo responder. Revisa la versión del cliente, la cuenta y el modelo."),
+                    _=>self.tr("Response interrupted", "Respuesta interrumpida"),
+                });
             }
             let response = div()
                 .flex()
@@ -454,7 +537,11 @@ impl Panel {
                 .flex_none()
                 .max_w(relative(0.87))
                 .text_color(rgb(0xffffff))
-                .child(div().pt(px(4.)).child(Icon::CODEX.render(0xdfc9ff, false)))
+                .child(
+                    div()
+                        .pt(px(4.))
+                        .child(provider_icon(c.provider).render(0xdfc9ff, false)),
+                )
                 .child(div().min_w_0().flex_1().child(answer))
                 .with_animation(
                     (if waiting { "waiting" } else { "answer" }, idx),
@@ -490,7 +577,7 @@ impl Panel {
                     .rounded(px(placement::RADIUS))
                     .bg(rgb(p.panel))
                     .gap(px(8.))
-                    .child(Icon::CODEX.render(p.text, false))
+                    .child(provider_icon(c.provider).render(p.text, false))
                     .child(div().truncate().child(msg)),
             );
         }

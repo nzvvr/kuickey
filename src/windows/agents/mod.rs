@@ -1,17 +1,18 @@
 //! Native agent panel. The launcher never starts the provider on its own.
+mod clients;
 mod menu;
 mod view;
 
 use super::{Event, Mode, Panel};
+pub(super) use clients::ClientEvent;
+use clients::Clients;
 use gpui::{AppContext, Context, Entity, Modifiers, PathPromptOptions, ScrollHandle, Window};
 use gpui_base::input::{InputEvent, InputState, TextareaState};
 use menu::{Action, Menu};
 use shortcnt::agents::{
-    self, Book, Project,
-    codex::{
-        Codex, Status, Transport,
-        package::{self, SetupError},
-    },
+    self, Book, Project, Provider, claude,
+    codex::{Codex, Model, Status, Transport},
+    runtime::{State, Task},
 };
 use std::{
     collections::HashMap,
@@ -27,7 +28,8 @@ pub(super) struct Agents {
     store_error: bool,
     rpc: Codex,
     transport: Option<Transport>,
-    installing: Option<u8>,
+    clients: Clients,
+    claude_turns: HashMap<usize, claude::Turn>,
     epoch: u64,
     menus: Vec<Menu>,
     cursor: usize,
@@ -74,7 +76,8 @@ impl Agents {
             book: Book::default(),
             rpc: Codex::default(),
             transport: None,
-            installing: None,
+            clients: Clients::default(),
+            claude_turns: HashMap::new(),
             epoch: 0,
             menus: vec![],
             cursor: 0,
@@ -84,9 +87,54 @@ impl Agents {
             error: None,
         }
     }
+    fn models(&self, provider: Provider) -> &[Model] {
+        match provider {
+            Provider::Claude => claude::models(),
+            Provider::Codex => &self.rpc.models,
+        }
+    }
+    fn model(&self) -> Option<&Model> {
+        let c = self.book.chat();
+        if c.provider == Provider::Codex {
+            return self.rpc.model(c);
+        }
+        self.models(c.provider)
+            .iter()
+            .find(|m| m.id == c.model.as_deref().unwrap_or("default"))
+    }
+    fn prefer_available_client(&mut self) -> bool {
+        // Never reroute a draft or a saved chat because a client went offline.
+        let c = self.book.chat();
+        if c.provider == Provider::Codex
+            && c.empty()
+            && c.model.is_none()
+            && self.clients.claude == State::Ready
+            && (self.clients.codex == State::Missing || self.rpc.status == Status::SignedOut)
+        {
+            return self
+                .book
+                .choose_model(Provider::Claude, &claude::models()[0], false);
+        }
+        false
+    }
     fn reset_list(&mut self) {
-        self.cursor = 1;
         self.scroll = ScrollHandle::new();
+        self.cursor = match self.menu() {
+            // Back and Create precede the folders. No project is last.
+            Some(Menu::Projects) => {
+                let active = self.book.chat().project.as_ref();
+                let projects = &self.book.projects;
+                let index = projects
+                    .iter()
+                    .position(|p| Some(&p.path) == active)
+                    .unwrap_or(projects.len());
+                self.scroll.scroll_to_item(index + 2);
+                index + 2
+            }
+            // Default to Back when the only other action would discard the context.
+            Some(Menu::ReviewContext) => 0,
+            _ => 1,
+        };
     }
     fn menu(&self) -> Option<Menu> {
         self.menus.last().copied()
@@ -119,14 +167,34 @@ impl Agents {
         // Ignore late messages from the old server. Dropping the transport
         // disconnects its worker without waiting in the UI thread.
         self.epoch += 1;
+        self.clients.reset();
+        self.claude_turns.clear();
         self.transport = None;
         self.rpc = Codex::default();
         self.menus.clear();
         self.error = None;
     }
 
+    pub(super) fn shutdown(&mut self, dir: &Path) {
+        // All chats stop in parallel. Give the supervisors a chance to reap
+        // their processes before Windows terminates the UI's worker threads.
+        for (&index, turn) in &self.claude_turns {
+            turn.cancel();
+            self.book.chats[index].finish(false);
+        }
+        self.persist(dir);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
+        while self.claude_turns.values().any(|turn| !turn.finished())
+            && std::time::Instant::now() < deadline
+        {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        self.claude_turns.clear();
+    }
+
     pub(super) fn busy_for_update(&self) -> bool {
-        self.installing.is_some()
+        self.clients.installing()
+            || self.clients.claude == State::SigningIn
             || self.book.chats.iter().any(|c| c.running)
             || !self.rpc.questions.is_empty()
             || self.rpc.status == Status::WaitingForLogin
@@ -137,13 +205,20 @@ impl Agents {
         !self.store_error
     }
 
-    fn sync(&self, window: &mut Window, cx: &mut Context<Panel>) {
+    fn sync(&self, es: bool, window: &mut Window, cx: &mut Context<Panel>) {
         let text = if self.menu() == Some(Menu::Question) {
             self.question().map_or("", |q| q.draft.as_str())
         } else {
             self.book.chat().draft.as_str()
         };
+        let placeholder = match (es, self.book.chat().provider) {
+            (true, Provider::Claude) => "Trabaja con Claude Code",
+            (false, Provider::Claude) => "Work with Claude Code",
+            (true, Provider::Codex) => "Trabaja con Codex",
+            (false, Provider::Codex) => "Work with Codex",
+        };
         self.input.update(cx, |field, cx| {
+            field.set_placeholder(placeholder, window, cx);
             if field.value().as_ref() != text {
                 field.set_value(text.to_owned(), window, cx)
             }
@@ -165,38 +240,20 @@ impl Agents {
 }
 
 impl Panel {
-    pub(super) fn provider_status(&self) -> &'static str {
-        if self.agents.installing.is_some() {
-            return self.tr("Installing Codex…", "Instalando Codex…");
-        }
-        match self.agents.rpc.status {
-            Status::Ready => self.tr("OpenAI connected", "OpenAI conectado"),
-            Status::WaitingForLogin => self.tr("Waiting for sign-in", "Esperando inicio de sesión"),
-            Status::SignedOut => self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
-            Status::Connecting => self.tr("Connecting…", "Conectando…"),
-            Status::Offline => self.tr("Set up OpenAI (optional)", "Configurar OpenAI (opcional)"),
-        }
-    }
-
     // Reuse the account menu without opening the composer or loading a chat.
     pub(super) fn configure_providers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.switch(Mode::Providers, window, cx);
         self.agents.menus = vec![Menu::Accounts];
         self.agents.reset_list();
-        if self.agents.transport.is_none() && self.agents.installing.is_none() {
-            self.connect_agents();
-        }
+        self.check_clients(cx);
     }
 
     pub(super) fn show_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.present(true, window, cx);
         self.switch(Mode::Agents, window, cx);
-        let placeholder = self.tr("Work with Codex", "Trabaja con Codex");
         let a = &mut self.agents;
-        a.input.update(cx, |field, cx| {
-            field.set_placeholder(placeholder, window, cx)
-        });
         a.load_book(&self.dir);
+        a.prefer_available_client();
         a.menus.clear();
         if let Some(q) = a.rpc.questions.last() {
             a.book.active = q.chat;
@@ -210,15 +267,23 @@ impl Panel {
             });
         }
         a.reset_list();
-        a.sync(window, cx);
-        if self.agents.transport.is_none() && self.agents.installing.is_none() {
-            self.connect_agents()
+        a.sync(self.es, window, cx);
+        if self.agents.book.chat().provider == Provider::Codex
+            && self.agents.rpc.status == Status::Offline
+        {
+            self.client_task(Provider::Codex, Task::Check, cx);
+        }
+        if self.agents.clients.claude == State::Unknown
+            || self.agents.book.chat().provider == Provider::Claude
+                && self.agents.clients.claude != State::Ready
+        {
+            self.client_task(Provider::Claude, Task::Check, cx);
         }
         cx.notify()
     }
     fn connect_agents(&mut self) {
         let a = &mut self.agents;
-        if a.installing.is_some() {
+        if matches!(a.clients.codex, State::Installing(_)) {
             return;
         }
         a.epoch += 1;
@@ -230,73 +295,6 @@ impl Panel {
         a.rpc = Codex::default();
         a.rpc.initialize();
         a.flush();
-    }
-    fn install_codex(&mut self, cx: &mut Context<Self>) {
-        let a = &mut self.agents;
-        if a.installing.is_some() || a.rpc.status != Status::Offline {
-            return;
-        }
-        a.epoch += 1;
-        a.transport = None;
-        a.rpc = Codex::default();
-        if self.mode != Mode::Providers {
-            a.menus.clear();
-        }
-        a.installing = Some(0);
-        let home = self.dir.join("codex");
-        let ui = self.worker.ui.clone();
-        let launch = std::thread::Builder::new()
-            .name("codex-setup".into())
-            .spawn(move || {
-                let result = package::install(&home, |percent| {
-                    let _ = ui.try_send(Event::AgentDownload(percent));
-                });
-                let _ = ui.try_send(Event::AgentInstalled(result));
-            });
-        if launch.is_err() {
-            self.agent_installed(Err(SetupError::Download), cx);
-        }
-        cx.notify();
-    }
-    pub(super) fn agent_progress(&mut self, percent: u8, cx: &mut Context<Self>) {
-        self.agents.installing = Some(percent);
-        if matches!(self.mode, Mode::Agents | Mode::Providers | Mode::Settings) {
-            cx.notify()
-        }
-    }
-    pub(super) fn agent_installed(
-        &mut self,
-        result: Result<(), SetupError>,
-        cx: &mut Context<Self>,
-    ) {
-        self.agents.installing = None;
-        match result {
-            Ok(()) => self.connect_agents(),
-            Err(error) => {
-                let note = match error {
-                    SetupError::Download => self.tr(
-                        "Could not download Codex. Retry",
-                        "No se pudo descargar Codex. Reintentar",
-                    ),
-                    SetupError::Integrity => self.tr(
-                        "Invalid Codex download. Retry",
-                        "La descarga de Codex no pasó la verificación. Reintentar",
-                    ),
-                    SetupError::Storage => self.tr(
-                        "Check free space and retry",
-                        "Comprueba el espacio libre y vuelve a intentarlo",
-                    ),
-                    SetupError::Extract => self.tr(
-                        "Could not unpack Codex. Retry",
-                        "No se pudo descomprimir Codex. Reintentar",
-                    ),
-                };
-                self.agents.error = Some(note.into());
-            }
-        }
-        if matches!(self.mode, Mode::Agents | Mode::Providers | Mode::Settings) {
-            cx.notify();
-        }
     }
     pub(super) fn agent_packet(
         &mut self,
@@ -328,7 +326,7 @@ impl Panel {
                     {
                         a.menus.push(Menu::Question);
                         a.reset_list();
-                        a.sync(window, cx);
+                        a.sync(self.es, window, cx);
                     }
                 }
                 if v["method"] == "turn/completed"
@@ -339,7 +337,12 @@ impl Panel {
                 }
             }
             Err(_) => {
-                for c in &mut a.book.chats {
+                for c in a
+                    .book
+                    .chats
+                    .iter_mut()
+                    .filter(|c| c.provider == Provider::Codex)
+                {
                     c.finish(false)
                 }
                 a.transport = None;
@@ -357,6 +360,13 @@ impl Panel {
             self.show(true, std::time::Instant::now(), window, cx);
             return;
         }
+        if self.mode == Mode::Agents
+            && a.menu().is_none()
+            && previous != a.rpc.status
+            && a.prefer_available_client()
+        {
+            a.sync(self.es, window, cx);
+        }
         if self.mode == Mode::Providers && previous != a.rpc.status {
             // Discard the previous selection and any in-flight mouse press
             // when a sign-in or connection replaces the available actions.
@@ -366,11 +376,41 @@ impl Panel {
         if a.menu() == Some(Menu::Question) && a.question().is_none() {
             a.menus.clear();
             if self.mode == Mode::Agents {
-                a.sync(window, cx)
+                a.sync(self.es, window, cx)
             }
         }
         if matches!(self.mode, Mode::Agents | Mode::Providers | Mode::Settings) {
             cx.notify()
+        }
+    }
+
+    pub(super) fn claude_packet(
+        &mut self,
+        index: usize,
+        turn: usize,
+        packet: claude::Packet,
+        cx: &mut Context<Self>,
+    ) {
+        let a = &mut self.agents;
+        if !a.claude_turns.contains_key(&index) || a.book.chats[index].messages.len() != turn {
+            return;
+        }
+        let done = matches!(packet, claude::Packet::Done(_));
+        let error = packet.apply(&mut a.book, index, turn);
+        if done {
+            a.claude_turns.remove(&index);
+            if error == Some(claude::Failure::Auth) {
+                a.clients.claude = State::SignedOut;
+            }
+            if error == Some(claude::Failure::Start) {
+                a.clients.claude = State::Unavailable;
+            }
+            a.persist(&self.dir);
+        }
+        if self.mode == Mode::Agents && a.book.active == index
+            || done && matches!(self.mode, Mode::Providers | Mode::Settings)
+        {
+            cx.notify();
         }
     }
 
@@ -434,7 +474,7 @@ impl Panel {
             }
             _ => (),
         }
-        self.agents.sync(window, cx);
+        self.agents.sync(self.es, window, cx);
         cx.notify()
     }
     fn edit_agent_project(&mut self, p: Project, window: &mut Window, cx: &mut Context<Self>) {
@@ -506,7 +546,11 @@ impl Panel {
                 let count = self.agent_rows().len() + 1;
                 let a = &mut self.agents;
                 a.cursor = (a.cursor + if key == "up" { count - 1 } else { 1 }) % count;
-                let extra = a.cursor > 0 && matches!(menu, Some(Menu::Form | Menu::Question));
+                let extra = a.cursor > 0
+                    && matches!(
+                        menu,
+                        Some(Menu::Form | Menu::Question | Menu::ReviewContext)
+                    );
                 a.scroll.scroll_to_item(a.cursor + usize::from(extra));
                 cx.notify();
                 return true;

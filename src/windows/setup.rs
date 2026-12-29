@@ -52,7 +52,7 @@ impl Panel {
             UseAgents => (
                 Icon::CHAT,
                 self.tr("Use agents", "Usar Agentes"),
-                self.tr("Set up OpenAI", "Configurar OpenAI"),
+                self.tr("Set up providers", "Configurar proveedores"),
             ),
             LocalOnly => (
                 Icon::SEARCH,
@@ -186,8 +186,8 @@ impl Panel {
                 self.tr("What should we call you? Your name stays on this device.", "¿Cómo te llamamos? Tu nombre se guarda solo en este equipo.")),
             SetupStep::Agents => (2, self.tr("Would you like to use agents?", "¿Quieres usar Agentes?"),
                 self.tr("You can change this later in Settings.", "Puedes cambiar esta decisión más adelante en Configuración.")),
-            SetupStep::Provider => (2, self.tr("Connect OpenAI", "Conecta OpenAI"),
-                self.tr("Codex uses a separate profile. Only download it if you need it.", "Codex usa un perfil propio de Shortcnt. Puedes completar este paso más tarde.")),
+            SetupStep::Provider => (2, self.tr("Set up your providers", "Configura tus proveedores"),
+                self.tr("Shortcnt looks for Codex and Claude Code. Only install what you choose.", "Shortcnt busca Codex y Claude Code en tu equipo. Solo instalas lo que elijas.")),
             SetupStep::Shortcuts => (3, self.tr("Choose your shortcuts", "Elige tus atajos"),
                 self.tr("Select a shortcut and press Ctrl or Alt with a key. You can also use the tray.", "Elige un atajo y pulsa Ctrl o Alt con otra tecla. También puedes usar la bandeja.")),
         };

@@ -42,6 +42,7 @@ impl Icon {
     };
     pub(super) const TICK: Self = agent_icon!("tick");
     pub(super) const STOP: Self = agent_icon!("stop");
+    pub(super) const CLAUDE: Self = agent_icon!("claude");
     pub(super) const CODEX: Self = agent_icon!("codex");
     pub(super) const DOWN: Self = agent_icon!("down");
     pub(super) const RIGHT: Self = agent_icon!("right");

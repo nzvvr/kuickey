@@ -1,5 +1,14 @@
 use super::{Context, Mode, Panel, Status, Window, agents};
+use super::{Provider, State, Task};
 use crate::platform::hairline::Icon;
+use shortcnt::agents::{claude, codex::package::SetupError, runtime};
+
+pub(super) fn provider_icon(provider: Provider) -> Icon {
+    match provider {
+        Provider::Codex => Icon::CODEX,
+        Provider::Claude => Icon::CLAUDE,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Menu {
@@ -11,7 +20,9 @@ pub(super) enum Menu {
     Session,
     Provider,
     Accounts,
-    Models,
+    Models(Provider),
+    Transfer(Provider, usize),
+    ReviewContext,
     Effort,
     Speed,
     Approval,
@@ -38,8 +49,10 @@ pub(super) enum Action {
     ContinueSetup,
     Logout,
     Refresh,
-    Install,
-    Model(usize),
+    Client(Provider, Task),
+    Model(Provider, usize),
+    Transfer(bool),
+    DiscardContext,
     Effort(String),
     Fast(bool),
     Ask(bool),
@@ -82,22 +95,107 @@ impl Row {
 }
 
 impl Panel {
-    pub(super) fn download_label(&self) -> String {
-        let size = super::package::DOWNLOAD_MB;
-        format!(
-            "{} ({size} MB)",
-            self.tr("Download Codex", "Descargar Codex")
-        )
-    }
     pub(super) fn download_status(&self, percent: u8) -> String {
         if percent == 100 {
-            return self.tr("Installing Codex…", "Instalando Codex…").into();
+            return self.tr("Installing…", "Instalando…").into();
         }
-        format!(
-            "{} {percent}%",
-            self.tr("Downloading Codex", "Descargando Codex")
-        )
+        format!("{} {percent}%", self.tr("Downloading", "Descargando"))
     }
+
+    fn client_row(&self, id: Provider, menu: Menu) -> Row {
+        use Action::*;
+        let a = &self.agents;
+        let (name, icon, client, state) = match id {
+            Provider::Codex => ("OpenAI", Icon::CODEX, "Codex", a.clients.codex),
+            Provider::Claude => ("Anthropic", Icon::CLAUDE, "Claude Code", a.clients.claude),
+        };
+        let row = |action, text: &str| Row::new(name, icon, action).detail(text);
+        match state {
+            State::Unknown | State::Checking => row(
+                None,
+                &format!("{} {client}…", self.tr("Looking for", "Buscando")),
+            ),
+            State::Missing => row(
+                Client(id, Task::Install),
+                &format!(
+                    "{} {} ({} MB)",
+                    self.tr("Install", "Instalar"),
+                    if id == Provider::Codex {
+                        "Codex App Server"
+                    } else {
+                        client
+                    },
+                    id.download_mb()
+                ),
+            ),
+            State::Installing(percent) => row(None, &self.download_status(percent)),
+            State::Failed(error) => {
+                let reason = match error {
+                    SetupError::Download => self.tr("Download failed", "Falló la descarga"),
+                    SetupError::Integrity => {
+                        self.tr("Verification failed", "Falló la verificación")
+                    }
+                    SetupError::Storage => self.tr("Could not save", "Error al guardar"),
+                    SetupError::Extract => self.tr("Could not extract", "Error al descomprimir"),
+                };
+                row(
+                    Client(id, Task::Install),
+                    &format!("{reason}  {}", self.tr("Retry", "Reintentar")),
+                )
+            }
+            State::Unavailable => row(
+                Client(id, Task::Check),
+                self.tr("Could not start, retry", "No se pudo iniciar, reintentar"),
+            ),
+            State::SignedOut => row(
+                Client(id, Task::Login),
+                self.tr("Sign in to Claude Code", "Iniciar sesión en Claude Code"),
+            ),
+            State::SigningIn => row(
+                None,
+                self.tr("Waiting for sign-in…", "Esperando inicio de sesión…"),
+            ),
+            State::Ready if menu == Menu::Provider || self.mode == Mode::Agents => row(
+                Open(Menu::Models(id)),
+                self.tr("Select model", "Elegir modelo"),
+            ),
+            State::Ready => row(
+                Client(id, Task::Check),
+                self.tr("Claude Code connected", "Claude Code conectado"),
+            ),
+            State::Installed if id == Provider::Claude => row(
+                Client(id, Task::Check),
+                self.tr(
+                    "Check Claude Code sign-in",
+                    "Comprobar sesión de Claude Code",
+                ),
+            ),
+            State::Installed => match a.rpc.status {
+                Status::Offline => row(
+                    Client(id, Task::Check),
+                    self.tr("Retry Codex connection", "Reintentar conexión con Codex"),
+                ),
+                Status::Connecting => row(
+                    None,
+                    self.tr("Connecting to Codex…", "Conectando con Codex…"),
+                ),
+                Status::SignedOut => row(
+                    Connect,
+                    self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
+                ),
+                Status::WaitingForLogin => row(
+                    CancelLogin,
+                    self.tr("Cancel sign-in", "Cancelar inicio de sesión"),
+                ),
+                Status::Ready if menu == Menu::Provider || self.mode == Mode::Agents => row(
+                    Open(Menu::Models(id)),
+                    self.tr("Select model", "Elegir modelo"),
+                ),
+                Status::Ready => row(Refresh, self.tr("Refresh models", "Actualizar modelos")),
+            },
+        }
+    }
+
     pub(super) fn agent_heading(&self, menu: Menu) -> &'static str {
         match menu {
             Menu::Commands => self.tr("Commands and context", "Comandos y contexto"),
@@ -107,7 +205,15 @@ impl Panel {
             Menu::History => self.tr("Chats", "Conversaciones"),
             Menu::Provider => self.tr("Provider", "Proveedor"),
             Menu::Accounts => self.tr("Provider settings", "Configuración de proveedores"),
-            Menu::Models => self.tr("Model", "Modelo"),
+            Menu::Models(_) => self.tr("Model", "Modelo"),
+            Menu::Transfer(Provider::Codex, _) => self.tr("Switch to Codex", "Cambiar a Codex"),
+            Menu::Transfer(Provider::Claude, _) => {
+                self.tr("Switch to Claude Code", "Cambiar a Claude Code")
+            }
+            Menu::ReviewContext => self.tr(
+                "Context for the next message",
+                "Contexto del próximo mensaje",
+            ),
             Menu::Effort => self.tr("Reasoning", "Esfuerzo"),
             Menu::Speed => self.tr("Speed", "Velocidad"),
             Menu::Approval => self.tr("Clarifications", "Aclaraciones"),
@@ -134,11 +240,11 @@ impl Panel {
         let b = &a.book;
         let chat = b.chat();
         let rpc = &a.rpc;
-        let model = rpc.model(chat);
+        let model = a.model();
         let folder = Icon::FOLDER;
         let gear = Icon::SETTINGS;
         let chat_icon = Icon::CHAT;
-        let provider = Icon::CODEX;
+        let provider = provider_icon(chat.provider);
         let read = self.tr("Read only", "Solo lectura");
         let propose = self.tr("Suggest changes", "Proponer cambios");
         let speed = if chat.fast {
@@ -166,15 +272,20 @@ impl Panel {
                         Row::new("@pendientes", chat_icon, Open(Menu::Pending))
                             .detail(rpc.questions.len().to_string()),
                         Row::new("@contexto", Icon::SHIELD, Open(Menu::Status))
-                            .detail(self.tr("Permissions", "Permisos")),
+                            .detail(self.tr("Context and permissions", "Contexto y permisos")),
                     ]
                 } else {
-                    vec![
+                    let mut commands = vec![
                         Row::new("/estado", Icon::LANGUAGE, Open(Menu::Status)),
                         Row::new("/modelo", provider, Open(Menu::Provider)),
-                        Row::new("/razonamiento", gear, Open(Menu::Effort)),
-                        Row::new("/velocidad", Icon::BOLT, Open(Menu::Speed)),
-                    ]
+                    ];
+                    if model.is_some_and(|m| !m.efforts.is_empty()) {
+                        commands.push(Row::new("/razonamiento", gear, Open(Menu::Effort)));
+                    }
+                    if chat.provider == Provider::Codex {
+                        commands.push(Row::new("/velocidad", Icon::BOLT, Open(Menu::Speed)));
+                    }
+                    commands
                 };
                 let prefix = agents::command(&chat.draft)
                     .map(|(i, _, _)| chat.draft[i..].to_lowercase())
@@ -246,7 +357,7 @@ impl Panel {
                         .map_or(c.draft.as_str(), |m| m.question.as_str());
                     Row::new(
                         label.chars().take(90).collect::<String>(),
-                        chat_icon,
+                        provider_icon(c.provider),
                         Resume(i),
                     )
                     .selected(i == b.active)
@@ -258,91 +369,71 @@ impl Panel {
                     )
                 })
                 .collect(),
-            Menu::Session => vec![
-                Row::new(self.tr("Model", "Modelo"), provider, Open(Menu::Provider))
-                    .detail(model.map_or("Codex", |m| &m.name)),
-                Row::new(self.tr("Reasoning", "Esfuerzo"), gear, Open(Menu::Effort))
-                    .detail(self.effort_label(effort.unwrap_or("Auto"))),
-                Row::new(self.tr("Speed", "Velocidad"), Icon::BOLT, Open(Menu::Speed))
-                    .detail(speed),
-            ],
-            Menu::Provider => vec![
-                if let Some(percent) = a.installing {
-                    Row::new("OpenAI", provider, None).detail(self.download_status(percent))
-                } else if rpc.status == Status::Offline {
-                    Row::new("OpenAI", provider, Install).detail(self.download_label())
-                } else {
-                    Row::new(
-                        "OpenAI",
-                        provider,
-                        Open(if rpc.status == Status::Ready {
-                            Menu::Models
-                        } else {
-                            Menu::Accounts
-                        }),
-                    )
-                    .detail("Codex")
-                },
-                Row::new(
-                    self.agent_heading(Menu::Accounts),
-                    gear,
-                    Open(Menu::Accounts),
-                ),
-            ],
-            Menu::Accounts if a.installing.is_some() => vec![Row::new(
-                self.download_status(a.installing.unwrap_or_default()),
-                provider,
-                None,
-            )],
-            Menu::Accounts => match rpc.status {
-                Status::Ready => vec![
-                    Row::new(
-                        self.tr("Refresh models", "Actualizar modelos"),
-                        provider,
-                        Refresh,
-                    ),
-                    Row::new(
+            Menu::Session => {
+                let mut rows = vec![
+                    Row::new(self.tr("Model", "Modelo"), provider, Open(Menu::Provider))
+                        .detail(model.map_or(chat.provider.name(), |m| &m.name)),
+                ];
+                if model.is_some_and(|m| !m.efforts.is_empty()) {
+                    rows.push(
+                        Row::new(self.tr("Reasoning", "Esfuerzo"), gear, Open(Menu::Effort))
+                            .detail(self.effort_label(effort.unwrap_or("Auto"))),
+                    );
+                }
+                if chat.provider == Provider::Codex {
+                    rows.push(
+                        Row::new(self.tr("Speed", "Velocidad"), Icon::BOLT, Open(Menu::Speed))
+                            .detail(speed),
+                    );
+                }
+                rows
+            }
+            Menu::Provider | Menu::Accounts => {
+                let mut providers = vec![
+                    self.client_row(Provider::Codex, menu),
+                    self.client_row(Provider::Claude, menu),
+                ];
+                if menu == Menu::Provider {
+                    providers.push(Row::new(
+                        self.agent_heading(Menu::Accounts),
+                        Icon::SETTINGS,
+                        Open(Menu::Accounts),
+                    ));
+                } else if rpc.status == Status::Ready {
+                    providers.push(Row::new(
                         self.tr("Sign out of ChatGPT", "Cerrar sesión de ChatGPT"),
                         Icon::STARTUP,
                         Logout,
-                    ),
-                ],
-                Status::Offline => vec![
-                    Row::new("OpenAI", provider, Install).detail(self.download_label()),
-                    Row::new(
-                        self.tr("Detect installed Codex", "Detectar Codex instalado"),
-                        provider,
-                        Connect,
-                    ),
-                ],
-                Status::SignedOut => vec![
-                    Row::new(
-                        self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
-                        provider,
-                        Connect,
-                    )
-                    .detail("OpenAI"),
-                ],
-                Status::WaitingForLogin => vec![Row::new(
-                    self.tr("Cancel sign-in", "Cancelar inicio de sesión"),
-                    Icon::STOP,
-                    CancelLogin,
-                )],
-                _ => vec![Row::new(
-                    self.tr("Connecting to Codex…", "Conectando con Codex…"),
-                    provider,
-                    None,
-                )],
-            },
-            Menu::Models => rpc
-                .models
+                    ));
+                }
+                providers
+            }
+            Menu::Models(target) => a
+                .models(target)
                 .iter()
                 .enumerate()
                 .map(|(i, m)| {
-                    Row::new(&m.name, provider, Model(i))
-                        .selected(model.is_some_and(|v| v.id == m.id))
+                    Row::new(&m.name, provider_icon(target), Model(target, i))
+                        .selected(target == chat.provider && model.is_some_and(|v| v.id == m.id))
                 })
                 .collect(),
+            Menu::Transfer(target, _) => vec![
+                Row::new(
+                    self.tr("New chat without history", "Nuevo chat sin historial"),
+                    Icon::PLUS,
+                    Transfer(false),
+                ),
+                Row::new(
+                    self.tr("Continue with this context", "Continuar con este contexto"),
+                    provider_icon(target),
+                    Transfer(true),
+                ),
+            ],
+            Menu::ReviewContext => vec![Row::new(
+                self.tr("Remove pending context", "Descartar contexto pendiente"),
+                Icon::TRASH,
+                DiscardContext,
+            )],
             Menu::Effort => model
                 .into_iter()
                 .flat_map(|m| &m.efforts)
@@ -389,46 +480,52 @@ impl Panel {
                 .flat_map(|q| q.choices.iter())
                 .map(|s| Row::new(s, chat_icon, Answer(s.clone())))
                 .collect(),
-            Menu::Status => vec![
-                Row::new(read, folder, Open(Menu::Projects)).detail(
-                    b.project()
-                        .map(|p| p.path.display().to_string())
-                        .unwrap_or_default(),
-                ),
-                Row::new("Codex", provider, Open(Menu::Accounts))
-                    .detail(model.map_or("ChatGPT", |m| &m.name)),
-            ],
+            Menu::Status => {
+                let mut rows = vec![
+                    Row::new(read, folder, Open(Menu::Projects)).detail(
+                        b.project()
+                            .map(|p| p.path.display().to_string())
+                            .unwrap_or_default(),
+                    ),
+                    Row::new(chat.provider.name(), provider, Open(Menu::Accounts))
+                        .detail(model.map_or(chat.provider.name(), |m| &m.name)),
+                ];
+                if chat.handoff.is_some() {
+                    rows.push(Row::new(
+                        self.tr("Review pending context", "Revisar contexto pendiente"),
+                        Icon::SHIELD,
+                        Open(Menu::ReviewContext),
+                    ));
+                }
+                rows
+            }
         };
         if self.mode == Mode::Providers {
-            // Enter should complete setup after sign-in, and leave a
-            // pending browser login running when returning to Settings.
             let next = if self.config.setup_step.is_some() {
                 ContinueSetup
             } else {
                 Back
             };
-            let background = self.tr("Continue in the background", "Continuar en segundo plano");
-            if rpc.status == Status::Ready {
-                rows.insert(
-                    0,
-                    Row::new(self.tr("Done", "Listo"), Icon::TICK, next)
-                        .detail(self.provider_status()),
-                );
-            } else if rpc.status == Status::WaitingForLogin {
-                rows.insert(
-                    0,
-                    Row::new(background, Icon::BACK, next)
-                        .detail(self.tr("Finish in the browser", "Termina en el navegador")),
-                );
-            } else if a.installing.is_some() {
-                rows.push(Row::new(background, Icon::BACK, next));
+            // Keep both providers in place while checks and downloads finish.
+            let last = if a.clients.installing()
+                || a.clients.claude == State::SigningIn
+                || rpc.status == Status::WaitingForLogin
+            {
+                Row::new(
+                    self.tr("Continue in the background", "Continuar en segundo plano"),
+                    Icon::BACK,
+                    next,
+                )
+            } else if rpc.status == Status::Ready || a.clients.claude == State::Ready {
+                Row::new(self.tr("Done", "Listo"), Icon::TICK, next).detail(self.provider_status())
             } else {
-                rows.push(Row::new(
+                Row::new(
                     self.tr("Skip for now", "Omitir por ahora"),
                     Icon::BACK,
                     next,
-                ));
-            }
+                )
+            };
+            rows.push(last);
         }
         rows
     }
@@ -459,7 +556,19 @@ impl Panel {
         let old = a.book.active;
         let save = matches!(
             action,
-            Save | Remove | Select(_) | Send | Model(_) | Effort(_) | Fast(_) | Ask(_) | New
+            Save | Remove
+                | Select(_)
+                | Send
+                | Stop
+                | Model(_, _)
+                | Transfer(_)
+                | DiscardContext
+                | Effort(_)
+                | Fast(_)
+                | Ask(_)
+                | New
+                | Resume(_)
+                | Move(true, _)
         );
         let mut close = true;
         match action {
@@ -577,8 +686,8 @@ impl Panel {
                     return;
                 }
             }
-            Install => {
-                self.install_codex(cx);
+            Client(id, task) => {
+                self.client_task(id, task, cx);
                 return;
             }
             Logout => {
@@ -600,11 +709,31 @@ impl Panel {
                 }
             }
             Refresh => a.rpc.refresh(),
-            Model(i) => {
-                if let Some(model) = a.rpc.models.get(i) {
-                    a.book.chat_mut().change_model(model)
+            Model(target, i) => {
+                if a.book.chat().running {
+                    a.error = Some(
+                        if es {
+                            "Detén la respuesta antes de cambiar de modelo"
+                        } else {
+                            "Stop the response before changing models"
+                        }
+                        .into(),
+                    );
+                } else if target != a.book.chat().provider && a.book.chat().excerpt().is_some() {
+                    a.menus.push(Menu::Transfer(target, i));
+                    close = false;
+                } else if let Some(model) = a.models(target).get(i).cloned() {
+                    a.book.choose_model(target, &model, false);
                 }
             }
+            Transfer(share) => {
+                if let Some(Menu::Transfer(target, i)) = menu
+                    && let Some(model) = a.models(target).get(i).cloned()
+                {
+                    a.book.choose_model(target, &model, share);
+                }
+            }
+            DiscardContext => a.book.chat_mut().handoff = Option::None,
             Effort(value) => a.book.chat_mut().effort = Some(value),
             Fast(enabled) => a.book.chat_mut().fast = enabled,
             Ask(ask) => a.book.chat_mut().ask = ask,
@@ -618,12 +747,19 @@ impl Panel {
                 a.rpc.answer(old, &text);
                 close = a.question().is_none();
             }
+            Stop if a.book.chat().provider == Provider::Claude => {
+                a.claude_turns.remove(&old);
+                a.book.chat_mut().finish(false);
+            }
             Stop => a.rpc.stop(&mut a.book, old),
             Send => {
                 if a.question().is_some() {
                     a.menus = vec![Menu::Question];
                     close = false;
-                } else if a.rpc.status != Status::Ready {
+                } else if match a.book.chat().provider {
+                    Provider::Claude => a.clients.claude != State::Ready,
+                    Provider::Codex => a.rpc.status != Status::Ready,
+                } {
                     a.menus = vec![Menu::Accounts];
                     close = false;
                 } else if a.book.chat().project.as_ref().is_some_and(|p| !p.is_dir()) {
@@ -635,6 +771,34 @@ impl Panel {
                         }
                         .into(),
                     );
+                } else if a.book.chat().provider == Provider::Claude {
+                    if a.book.chat().running || a.book.chat().draft.trim().is_empty() {
+                        return;
+                    }
+                    let home = self.dir.join("claude");
+                    let ui = self.worker.ui.clone();
+                    let turn = a.book.chat().messages.len() + 1;
+                    let start = claude::Turn::start(
+                        &mut a.book,
+                        home.join("empty"),
+                        move || runtime::executable(Provider::Claude, &home),
+                        move |packet| {
+                            let _ = ui.try_send(super::Event::ClaudePacket(old, turn, packet));
+                        },
+                    );
+                    match start {
+                        Ok(handle) => {
+                            a.claude_turns.insert(old, handle);
+                        }
+                        Err(_) => a.error = Some(
+                            if es {
+                                "No se pudo iniciar Claude Code. Revisa el proyecto y el modelo."
+                            } else {
+                                "Could not start Claude Code. Check the project and model."
+                            }
+                            .into(),
+                        ),
+                    }
                 } else if !a.book.chat().draft.trim().is_empty()
                     && !a.book.chat().running
                     && !a.rpc.start(&mut a.book)
@@ -660,10 +824,18 @@ impl Panel {
             if close {
                 a.menus.clear()
             }
-            a.sync(window, cx);
+            a.sync(es, window, cx);
         }
         if save {
             a.persist(&self.dir);
+        }
+        if menu != a.menu() && matches!(a.menu(), Some(Menu::Accounts | Menu::Provider)) {
+            self.check_clients(cx);
+        } else if old != a.book.active
+            && a.book.chat().provider == Provider::Codex
+            && a.rpc.status == Status::Offline
+        {
+            self.client_task(Provider::Codex, Task::Check, cx);
         }
         cx.notify();
     }
