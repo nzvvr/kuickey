@@ -1,5 +1,5 @@
 //! The labels and keyboard handler use the same set of visible results.
-use super::{Mode, Panel, placement};
+use super::{Mode, Panel};
 use gpui::Modifiers;
 use shortcnt::settings::Hotkey;
 use std::ops::Range;
@@ -21,33 +21,37 @@ impl Panel {
         if !self.config.quick_select || self.mode != Mode::Search || self.pending.is_some() {
             return NumberKeys::default();
         }
-        NumberKeys::new(
+        // The same list can contain both one- and two-line options. GPUI
+        // reports their unscrolled bounds, including the inter-row gaps.
+        let scroll = &self.scroll;
+        let top = scroll.bounds().top() - scroll.offset().y;
+        let viewport = top..top + scroll.bounds().size.height;
+        let start = scroll.top_item();
+        let end = (scroll.bottom_item() + 1).min(self.hits.len());
+        let centers =
+            (start..end).filter_map(|i| scroll.bounds_for_item(i).map(|b| (i, b.center().y)));
+        NumberKeys::for_rows(
             self.rows_revision,
-            self.hits.len(),
-            -f32::from(self.scroll.offset().y),
-            f32::from(self.scroll.bounds().size.height),
+            visible_rows(centers, viewport),
             [&self.config.hotkey, &self.config.agents_hotkey],
         )
     }
 }
 
-impl NumberKeys {
-    fn new(revision: u64, count: usize, offset: f32, viewport: f32, hotkeys: [&str; 2]) -> Self {
-        // Scroll events can stop between rows or overshoot either end. Only
-        // number rows whose center is inside the viewport.
-        let height = placement::ROW_HEIGHT as f32;
-        let full = count.min(placement::VISIBLE_ROWS) as f32 * height;
-        let visible = if viewport > 0. {
-            viewport.min(full)
-        } else {
-            full
-        };
-        let top = offset.clamp(0., count as f32 * height - visible);
-        let first = (top / height).round() as usize;
-        let end = ((top + visible) / height).round() as usize;
-        Self::for_rows(revision, first..end, hotkeys)
-    }
+fn visible_rows<T: PartialOrd>(
+    centers: impl Iterator<Item = (usize, T)>,
+    viewport: Range<T>,
+) -> Range<usize> {
+    let mut visible = centers
+        .filter(|(_, center)| viewport.contains(center))
+        .map(|(i, _)| i);
+    let Some(first) = visible.next() else {
+        return 0..0;
+    };
+    first..visible.last().unwrap_or(first) + 1
+}
 
+impl NumberKeys {
     fn for_rows(revision: u64, rows: Range<usize>, hotkeys: [&str; 2]) -> Self {
         // Windows handles the global shortcut before the focused window.
         let reserved = hotkeys.map(|hotkey| {
@@ -90,7 +94,7 @@ mod tests {
 
     #[test]
     fn only_alt_and_an_assigned_digit_execute() {
-        let keys = NumberKeys::new(1, 3, 0., 0., ["Alt+Space", ""]);
+        let keys = NumberKeys::for_rows(1, 0..3, ["Alt+Space", ""]);
         assert_eq!(keys.index("2", Modifiers::alt()), Some(1));
         for key in ["0", "4", "9", "12", "f1"] {
             assert_eq!(keys.index(key, Modifiers::alt()), None);
@@ -114,31 +118,30 @@ mod tests {
 
     #[test]
     fn numbering_tracks_visible_rows_and_rejects_stale_results() {
-        let height = placement::ROW_HEIGHT as f32;
-        let visible = placement::VISIBLE_ROWS as f32 * height;
-        let keys = NumberKeys::new(1, 20, 2.8 * height, visible, ["Alt+Space", ""]);
-        assert_eq!(keys.digit(2), None);
-        assert_eq!(keys.digit(3), Some(1));
-        assert_eq!(keys.index("7", Modifiers::alt()), Some(9));
-        assert_eq!(keys.digit(10), None);
+        let centers = [18, 64, 110, 148, 194];
+        let rows = |viewport| visible_rows(centers.into_iter().enumerate(), viewport);
+        assert_eq!(rows(0..0), 0..0);
+        assert_eq!(rows(0..110), 0..2);
+        assert_eq!(rows(64..200), 1..5);
+        let keys = NumberKeys::for_rows(1, rows(32..150), ["Alt+Space", ""]);
+        assert_eq!(keys.digit(0), None);
+        assert_eq!(keys.digit(1), Some(1));
+        assert_eq!(keys.index("3", Modifiers::alt()), Some(3));
+        assert_eq!(keys.index("4", Modifiers::alt()), None);
         assert_ne!(
             keys,
-            NumberKeys::new(2, 20, 2.8 * height, visible, ["Alt+Space", ""])
+            NumberKeys::for_rows(2, rows(32..150), ["Alt+Space", ""])
         );
-        let bottom = NumberKeys::new(1, 20, 25. * height, visible, ["Alt+Space", ""]);
-        assert_eq!(bottom.index("7", Modifiers::alt()), Some(19));
-        let short = NumberKeys::new(1, 20, 0., 3. * height, ["Alt+Space", ""]);
-        assert_eq!(short.index("4", Modifiers::alt()), None);
     }
 
     #[test]
     fn skip_the_global_shortcut_in_both_labels_and_bindings() {
-        let keys = NumberKeys::new(1, 9, 0., 0., ["Alt+2", "Alt+4"]);
+        let keys = NumberKeys::for_rows(1, 0..9, ["Alt+2", "Alt+4"]);
         assert_eq!(keys.index("2", Modifiers::alt()), None);
         assert_eq!(keys.index("4", Modifiers::alt()), None);
         assert_eq!(keys.digit(2), Some(5));
         assert_eq!(keys.digit(1), Some(3));
-        for i in 0..placement::VISIBLE_ROWS {
+        for i in 0..7 {
             let digit = keys.digit(i).unwrap().to_string();
             assert_eq!(keys.index(&digit, Modifiers::alt()), Some(i));
         }

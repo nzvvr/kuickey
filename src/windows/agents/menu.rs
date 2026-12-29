@@ -1,4 +1,4 @@
-use super::{Context, Panel, Status, Window, agents};
+use super::{Context, Mode, Panel, Status, Window, agents};
 use crate::platform::hairline::Icon;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -150,7 +150,7 @@ impl Panel {
             .as_deref()
             .or_else(|| model.and_then(|m| m.default_effort.as_deref()));
         let Some(menu) = a.menu() else { return vec![] };
-        match menu {
+        let mut rows = match menu {
             Menu::Commands | Menu::Slash => {
                 let rows = if menu == Menu::Commands {
                     vec![
@@ -394,7 +394,18 @@ impl Panel {
                 Row::new("Codex", provider, Open(Menu::Accounts))
                     .detail(model.map_or("ChatGPT", |m| &m.name)),
             ],
+        };
+        if self.mode == Mode::Providers {
+            let label = if a.installing.is_some() || rpc.status == Status::WaitingForLogin {
+                self.tr("Continue in the background", "Continuar en segundo plano")
+            } else if rpc.status == Status::Ready {
+                self.tr("Done", "Listo")
+            } else {
+                self.tr("Skip for now", "Omitir por ahora")
+            };
+            rows.push(Row::new(label, Icon::BACK, Back));
         }
+        rows
     }
     pub(super) fn agent_action(
         &mut self,
@@ -404,6 +415,10 @@ impl Panel {
     ) {
         use Action::*;
         if matches!(action, None) {
+            return;
+        }
+        if self.mode == Mode::Providers && matches!(action, Back) {
+            self.back(window, cx);
             return;
         }
         let es = self.es;
@@ -605,12 +620,16 @@ impl Panel {
                 }
             }
         }
-        if close {
-            a.menus.clear()
-        }
         a.reset_list();
         a.flush();
-        a.sync(window, cx);
+        if self.mode == Mode::Providers {
+            self.rows_revision += 1;
+        } else {
+            if close {
+                a.menus.clear()
+            }
+            a.sync(window, cx);
+        }
         if save {
             a.persist(&self.dir);
         }

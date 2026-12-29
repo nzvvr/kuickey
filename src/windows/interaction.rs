@@ -35,6 +35,7 @@ impl PendingSearch {
 pub(super) enum Setting {
     Hotkey,
     AgentsHotkey,
+    Providers,
     OpenAgents,
     Update,
     OnExit,
@@ -52,6 +53,7 @@ impl Panel {
         let mut rows = vec![
             Setting::Hotkey,
             Setting::AgentsHotkey,
+            Setting::Providers,
             Setting::OpenAgents,
             Setting::Update,
         ];
@@ -152,6 +154,10 @@ impl Panel {
                     self.status = None;
                     cx.notify();
                 }
+                return;
+            }
+            Setting::Providers => {
+                self.configure_providers(window, cx);
                 return;
             }
             Setting::OpenAgents => {
@@ -255,6 +261,14 @@ impl Panel {
         self.status = None;
         match self.mode {
             Mode::Agents | Mode::Search => self.hide(window, cx),
+            Mode::Providers => {
+                self.switch(Mode::Settings, window, cx);
+                self.cursor = self
+                    .options()
+                    .iter()
+                    .position(|s| matches!(s, Setting::Providers))
+                    .unwrap_or_default();
+            }
             Mode::Capture => self.switch(Mode::Settings, window, cx),
             Mode::Actions | Mode::Settings => self.switch(Mode::Search, window, cx),
         }
@@ -268,7 +282,7 @@ impl Panel {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         let ctrl = mods.control;
-        if self.mode == Mode::Agents {
+        if matches!(self.mode, Mode::Agents | Mode::Providers) {
             if self.agent_key(key, mods, window, cx) {
                 window.prevent_default();
                 cx.stop_propagation();

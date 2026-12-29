@@ -2,57 +2,18 @@ use super::{
     Panel, Status,
     menu::{Action, Menu},
 };
-use crate::platform::hairline::Icon;
+use crate::platform::{
+    Mode,
+    hairline::Icon,
+    placement,
+    ui::{self, Colors, MONO, hint, line},
+};
 use gpui::{prelude::*, *};
 use gpui_base::input::{Input, Textarea};
 use std::{
     sync::{Arc, LazyLock},
     time::Duration,
 };
-
-#[derive(Clone, Copy)]
-struct Colors {
-    panel: u32,
-    text: u32,
-    muted: u32,
-    hover: u32,
-    selected: u32,
-    border_base: u32,
-    border_focus: u32,
-}
-impl Colors {
-    fn new(dark: bool) -> Self {
-        if dark {
-            Self {
-                panel: 0x1b1c21,
-                text: 0xf1f2f5,
-                muted: 0xadb3bf,
-                hover: 0x2d3037,
-                selected: 0x423254,
-                border_base: 0x31333b,
-                border_focus: 0x505259,
-            }
-        } else {
-            Self {
-                panel: 0xfbfbfd,
-                text: 0x181e29,
-                muted: 0x586378,
-                hover: 0xe9ecf1,
-                selected: 0xeae6ef,
-                border_base: 0xd9dee4,
-                border_focus: 0xdfe3e8,
-            }
-        }
-    }
-    fn card(self) -> Div {
-        div()
-            .w_full()
-            .bg(rgb(self.panel))
-            .rounded(px(21.))
-            .text_color(rgb(self.text))
-            .overflow_hidden()
-    }
-}
 
 // A single small alpha texture scales to the conversation, including the composer.
 // Both sides fade to transparent and the strongest part stays at the taskbar.
@@ -68,43 +29,20 @@ fn backdrop() -> Arc<RenderImage> {
     });
     GRADIENT.clone()
 }
-fn line() -> Div {
-    div().flex().items_center().gap(px(4.)).min_w_0()
-}
-fn hint(label: String, p: Colors) -> Div {
-    line()
-        .flex_none()
-        .text_size(px(10.))
-        .font_family("Geist Mono")
-        .text_color(rgb(p.muted))
-        .children(label.split('+').map(|part| {
-            div()
-                .rounded(px(4.))
-                .bg(rgb(p.hover))
-                .py(px(2.))
-                .px(px(4.))
-                .child(part.to_owned())
-        }))
-}
-fn click(id: impl Into<ElementId>, action: Action, cx: &Context<Panel>) -> Stateful<Div> {
-    line()
-        .id(id)
+fn click(target: Stateful<Div>, action: Action, cx: &Context<Panel>) -> Stateful<Div> {
+    target
         .cursor_pointer()
         .on_click(cx.listener(move |panel, _, window, cx| {
-            if panel.visible && panel.mode == crate::platform::Mode::Agents && !panel.choosing {
+            if panel.visible
+                && matches!(panel.mode, Mode::Agents | Mode::Providers)
+                && !panel.choosing
+            {
                 panel.agent_action(action.clone(), window, cx)
             }
         }))
 }
 fn button(id: &'static str, action: Action, cx: &Context<Panel>) -> Stateful<Div> {
-    click(id, action, cx)
-        .flex_none()
-        .h(px(28.))
-        .min_w(px(28.))
-        .justify_center()
-        .px(px(7.))
-        .rounded_full()
-        .hover(|s| s.bg(rgba(0x99999933)))
+    click(ui::button(id), action, cx)
 }
 
 impl Panel {
@@ -181,19 +119,10 @@ impl Panel {
                     }),
             )
             .child(send);
-        p.card()
-            .border_1()
-            .border_color(rgb(if focused {
-                p.border_focus
-            } else {
-                p.border_base
-            }))
-            .flex_none()
-            .flex()
+        p.input(focused)
             .flex_col()
             .gap(px(8.))
             .pt(px(13.))
-            .px(px(7.))
             .pb(px(7.))
             .child(
                 div()
@@ -225,19 +154,11 @@ impl Panel {
                         |v| v.name.clone(),
                     )))
                     .when_some(project, |d, pr| {
-                        d.child(
-                            div()
-                                .bg(rgb(p.hover))
-                                .rounded_full()
-                                .text_color(rgb(p.muted))
-                                .text_size(px(11.))
-                                .px(px(6.))
-                                .child(if pr.propose {
-                                    self.tr("Suggest changes", "Proponer cambios")
-                                } else {
-                                    self.tr("Read only", "Solo lectura")
-                                }),
-                        )
+                        d.child(p.badge().child(if pr.propose {
+                            self.tr("Suggest changes", "Proponer cambios")
+                        } else {
+                            self.tr("Read only", "Solo lectura")
+                        }))
                     })
                     .child(Icon::DOWN.render(p.muted, false)),
             );
@@ -286,12 +207,11 @@ impl Panel {
             right = right
                 .child(arrow(prev.0, prev.1, -1, pos > 0))
                 .child(label)
-                .child(
-                    div()
-                        .font_family("Geist Mono")
-                        .text_size(px(11.))
-                        .child(format!("{}/{}", pos + 1, count)),
-                )
+                .child(div().font_family(MONO).text_size(px(11.)).child(format!(
+                    "{}/{}",
+                    pos + 1,
+                    count
+                )))
                 .child(arrow(next.0, next.1, 1, pos + 1 < count));
         }
         if !a.rpc.questions.is_empty() {
@@ -318,33 +238,18 @@ impl Panel {
     fn agent_menu(&self, p: Colors, menu: Menu, height: f32, cx: &Context<Self>) -> Div {
         let a = &self.agents;
         let rows = self.agent_rows();
-        let mut list = div()
-            .id("agent-menu")
-            .w_full()
-            .max_h(px((height * 0.64 - 140.).clamp(110., 360.)))
-            .overflow_y_scroll()
-            .track_scroll(&a.scroll)
-            .flex()
-            .flex_col()
-            .gap(px(2.));
-        let back = click("agent-back", Action::Back, cx)
-            .w_full()
-            .flex_none()
-            .px(px(10.))
-            .gap(px(10.))
-            .h(px(36.))
-            .rounded(px(13.))
+        let mut list = ui::list(("agent-menu", self.rows_revision), &a.scroll)
+            .max_h(px((height * 0.64 - 140.).clamp(110., 360.)));
+        let back = click(ui::option_body("agent-back", false), Action::Back, cx)
             .font_weight(FontWeight::MEDIUM)
-            .when(a.cursor == 0, |d| d.bg(rgb(p.hover)))
-            .hover(move |s| s.bg(rgb(p.hover)))
             .child(Icon::BACK.render(p.muted, false))
             .child(self.agent_heading(menu))
             .when(a.cursor == 0, |d| {
                 d.child(div().flex_1())
                     .child(self.tr("Back", "Volver"))
-                    .child(hint("Enter".into(), p))
+                    .child(hint("Enter", p))
             });
-        list = list.child(back);
+        list = list.child(p.option(a.cursor == 0, false).child(back));
         if menu == Menu::Form
             && let Some(project) = &a.edit
         {
@@ -384,73 +289,54 @@ impl Panel {
             } else {
                 None
             };
-            let mut label = line().child(
-                div()
-                    .truncate()
-                    .font_weight(if row.selected {
-                        FontWeight::NORMAL
-                    } else {
-                        FontWeight::MEDIUM
-                    })
-                    .child(row.title),
-            );
-            if let Some(n) = self.agent_digit(i) {
-                label = label.child(hint(format!("Alt+{n}"), p))
-            }
-            let name = div()
-                .flex_1()
-                .min_w_0()
-                .child(label)
-                .when(!row.sub.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .truncate()
-                            .text_color(rgb(p.muted))
-                            .text_size(px(12.))
-                            .child(row.sub),
-                    )
-                });
             let open = matches!(row.action, Action::Open(_));
-            let main = click(("agent-item", i), row.action, cx)
-                .flex_1()
-                .min_h(px(36.))
-                .gap(px(10.))
-                .px(px(10.))
-                .py(px(7.))
-                .child(row.icon.render(p.muted, false))
-                .child(name)
-                .child(
-                    div()
-                        .truncate()
-                        .max_w(px(240.))
-                        .text_color(rgb(p.muted))
-                        .text_size(px(12.))
-                        .child(row.detail),
-                )
-                .when(row.selected, |d| d.child(Icon::TICK.render(p.text, false)))
-                .when(open, |d| d.child(Icon::RIGHT.render(p.muted, false)));
-            list = list.child(
-                line()
-                    .w_full()
-                    .flex_none()
-                    .rounded(px(13.))
-                    .when(row.selected, |d| d.bg(rgb(p.selected)))
-                    .when(hot && !row.selected, |d| d.bg(rgb(p.hover)))
-                    .hover(move |s| s.bg(rgb(p.hover)))
-                    .child(main)
-                    .when_some(project, |d, n| {
-                        d.child(
-                            click(("edit-project", n), Action::Edit(n), cx)
-                                .size(px(28.))
-                                .justify_center()
-                                .mr(px(5.))
-                                .child(Icon::MORE.render(p.muted, false)),
-                        )
-                    }),
-            );
+            let main = click(
+                ui::option_body(("agent-item", i), !row.sub.is_empty()),
+                row.action,
+                cx,
+            )
+            .child(row.icon.render(p.muted, false))
+            .child(p.label(row.title, row.sub, row.selected, self.agent_digit(i)))
+            .child(
+                p.detail()
+                    .child(div().truncate().max_w(px(240.)).child(row.detail)),
+            )
+            .when(row.selected, |d| d.child(Icon::TICK.render(p.text, false)))
+            .when(open, |d| d.child(Icon::RIGHT.render(p.muted, false)));
+            list = list.child(p.option(hot, row.selected).child(main).when_some(
+                project,
+                |d, n| {
+                    d.child(
+                        click(ui::button(("edit-project", n)), Action::Edit(n), cx)
+                            .size(px(28.))
+                            .justify_center()
+                            .mr(px(5.))
+                            .child(Icon::MORE.render(p.muted, false)),
+                    )
+                },
+            ));
         }
-        p.card().flex_none().p(px(8.)).child(list)
+        p.menu().flex_none().child(list)
     }
+    pub(in crate::platform) fn provider_menu(
+        &self,
+        p: Colors,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let a = &self.agents;
+        let error = a.error.as_ref().or(a.rpc.error.as_ref());
+        self.agent_menu(
+            p,
+            Menu::Accounts,
+            window.viewport_size().height.as_f32(),
+            cx,
+        )
+        .when_some(error, |d, e| {
+            d.child(p.detail().p(px(10.)).child(e.clone()))
+        })
+    }
+
     fn agent_notice(&self) -> Option<(String, Action)> {
         let a = &self.agents;
         let accounts = Action::Open(Menu::Accounts);
@@ -526,11 +412,11 @@ impl Panel {
         let has_message = message.is_some();
         let mut content = div()
             .w_full()
-            .max_w(px(724.))
+            .max_w(px(placement::WIDTH as f32))
             .max_h_full()
             .flex()
             .flex_col()
-            .gap(px(4.));
+            .gap(px(placement::GAP as f32));
         if let Some(m) = message {
             let idx = a.book.active.wrapping_mul(100003) + c.selected;
             let question = div()
@@ -538,7 +424,7 @@ impl Panel {
                 .max_w(relative(0.87))
                 .self_end()
                 .bg(rgb(p.panel))
-                .rounded(px(21.))
+                .rounded(px(placement::RADIUS))
                 .px(px(15.))
                 .py(px(9.))
                 .child(m.question.clone())
@@ -592,11 +478,11 @@ impl Panel {
         }
         if let Some((msg, action)) = self.agent_notice() {
             content = content.child(
-                click("agent-notice", action, cx)
+                click(line().id("agent-notice"), action, cx)
                     .w_full()
                     .flex_none()
                     .p(px(12.))
-                    .rounded(px(18.))
+                    .rounded(px(placement::RADIUS))
                     .bg(rgb(p.panel))
                     .gap(px(8.))
                     .child(Icon::CODEX.render(p.text, false))
@@ -632,18 +518,13 @@ impl Panel {
                         ),
                 )
             })
-            .when(!has_message, |d| d.max_w(px(740.)))
+            .when(!has_message, |d| {
+                d.max_w(px((placement::WIDTH + 16) as f32))
+            })
             .child(content);
         let panel = cx.weak_entity();
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .justify_end()
+        p.root()
             .items_center()
-            .font_family("Geist")
-            .text_size(px(14.))
-            .text_color(rgb(p.text))
             .track_focus(&self.focus)
             .child(group)
             .on_children_prepainted(move |cards, window, cx| {

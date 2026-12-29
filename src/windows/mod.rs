@@ -7,6 +7,7 @@ mod papirus;
 mod placement;
 mod rows;
 mod shell;
+mod ui;
 mod updates;
 mod view;
 mod worker;
@@ -72,7 +73,7 @@ pub fn run() {
     };
     install_panic_log(profile.dir.join("last-panic.log"));
     gpui_platform::application().run(move |cx| {
-        view::register_fonts(cx);
+        ui::register_fonts(cx);
         gpui_base::init(cx);
         let options = WindowOptions {
             kind: WindowKind::PopUp,
@@ -151,6 +152,7 @@ enum Mode {
     Search,
     Actions,
     Settings,
+    Providers,
     Capture,
 }
 struct Panel {

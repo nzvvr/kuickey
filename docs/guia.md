@@ -13,8 +13,9 @@ Si Windows muestra «Windows protegió su PC», [SmartScreen](https://learn.micr
 
 1. Ejecuta `shortcnt-windows-x64-setup.exe` y elige **Español** o **English** arriba a la derecha. Pulsa **Instalar Shortcnt**. Cuando termine, pulsa **Abrir Shortcnt** o ábrelo desde Inicio. La instalación se guarda en `%LOCALAPPDATA%\Programs\Shortcnt` sin pedir permisos de administrador. Los perfiles nuevos usan el idioma elegido. Los existentes conservan su preferencia. Si prefieres la versión portable, extrae `shortcnt-windows-x64.zip` en una carpeta estable y ejecuta `shortcnt.exe`.
 2. Elige **Atajo del buscador** y **Atajo de agentes** en Configuración. En una instalación nueva ambos quedan sin asignar. Al actualizar se conserva tu atajo del buscador. Elige una combinación de Ctrl o Alt con una letra, un número o Espacio. También puedes incluir Mayús. Para desactivar un atajo, selecciónalo, pulsa Enter y luego Retroceso o Supr.
-3. Baja hasta las carpetas sugeridas. Pulsa Enter sobre las que quieras incluir o elige **Añadir carpetas de búsqueda**. Todas están desactivadas al empezar. Las subcarpetas se incluyen automáticamente salvo enlaces y puntos de reanálisis.
-4. Pulsa Esc para ir a la búsqueda. Puedes volver a Configuración con Ctrl + coma o desde el icono de la bandeja. Los ajustes se guardan al cambiarlos.
+3. Si quieres usar Agentes, abre **Proveedores de Agentes**, justo debajo de los dos atajos. Elige **OpenAI** para descargar Codex si falta y luego **Iniciar sesión con ChatGPT**. También puedes elegir **Omitir por ahora** y volver desde Configuración cuando quieras.
+4. Baja hasta las carpetas sugeridas. Pulsa Enter sobre las que quieras incluir o elige **Añadir carpetas de búsqueda**. Todas están desactivadas al empezar. Las subcarpetas se incluyen automáticamente salvo enlaces y puntos de reanálisis.
+5. Pulsa Esc para ir a la búsqueda. Puedes volver a Configuración con Ctrl + coma o desde el icono de la bandeja. Los ajustes se guardan al cambiarlos.
 
 ## Actualizar Shortcnt
 
@@ -65,7 +66,7 @@ La calculadora admite coma y punto decimal, potencias con `^`, raíces, porcenta
 
 ## Agentes en la versión alfa
 
-1. Pulsa **Agentes** junto al engranaje del buscador, elige **Configuración → Abrir Agentes** o usa el menú de la bandeja. El atajo es opcional. En el pie de Configuración aparece la versión activa. Si ves «Atajo global», sal de la copia anterior desde la bandeja antes de abrir la actual.
+1. Pulsa **Agentes** junto al engranaje del buscador, elige **Configuración → Abrir Agentes** o usa el menú de la bandeja. El atajo es opcional. En la barra inferior de Configuración aparece la versión activa. Si ves «Atajo global», sal de la copia anterior desde la bandeja antes de abrir la actual.
 2. Si ya tienes Codex CLI en el PATH, Shortcnt puede usarlo. Si falta, selecciona **OpenAI** en la lista de proveedores para descargar [Codex App Server para Windows x64](https://github.com/openai/codex/releases/tag/rust-v0.180.0) una sola vez (167 MB). Shortcnt comprueba el SHA-256 antes de extraerlo en `%LOCALAPPDATA%\Shortcnt\codex\runtime`. Puedes ocultar el panel mientras se instala. Luego elige **Iniciar sesión con ChatGPT**, completa el proceso en el navegador y abre otra vez Agentes. El acceso y los límites de uso dependen de tu cuenta.
 3. Puedes conversar **Sin proyecto** o abrir **Proyectos → Crear nuevo proyecto**, elegir una carpeta y guardar el nombre. Elige **Solo lectura** o **Proponer cambios** para pedir una propuesta en texto. Ambos modos solicitan acceso de solo lectura. Al quitar un proyecto de la lista, la carpeta permanece en el disco.
 4. Escribe una consulta y pulsa Enter. Mayús + Enter añade una línea. Puedes ocultar el panel y seguir usando el buscador mientras Codex responde. Si Codex solicita una aclaración, el atajo de agentes abre la última pregunta pendiente. Elige una opción o escribe tu respuesta. Al salir de Shortcnt se interrumpen las tareas en curso.
@@ -165,7 +166,7 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 
 - Prueba el instalador sobre fondos claros y oscuros con escalas del 100 %, 125 %, 150 % y 200 %. Revisa las esquinas de la ventana, el selector de idioma, el botón principal y las tarjetas del lanzador. Usa Tab y Enter para comprobar el foco y las acciones.
 - Instala Shortcnt en un perfil limpio y elige un idioma distinto al de Windows. Comprueba el título del asistente, el primer arranque y el desinstalador. Al actualizar, verifica que el selector recuerda tu elección y que cambiarla solo afecta al asistente y al desinstalador si ya tienes un perfil.
-- Comprueba que el logo del panel se ve blanco en el tema oscuro y negro en el claro. El icono de la bandeja debe seguir el tema de Windows. En ambos casos, la cara superior de la tecla debe tener el mismo color que el contorno.
+- Comprueba que el buscador y Agentes comparten el ancho, la tipografía, las tarjetas, las teclas y la selección morada en ambos temas. El icono de la bandeja debe seguir el tema de Windows. La cara superior de la tecla debe tener el mismo color que el contorno.
 - Alterna entre un cálculo y una búsqueda con muchos resultados. Comprueba que el campo permanece fijo, que puedes desplazarte por la lista y que los clics en el espacio entre las tarjetas llegan a la ventana de atrás.
 - Si actualizas desde Kuickey, revisa el atajo, los favoritos, las carpetas y el inicio automático. Comprueba que solo aparece Shortcnt en Inicio después de actualizar la instalación predeterminada.
 - Abre una segunda instancia y comprueba que se reutiliza el mismo proceso. Prueba el atajo ocupado por otra aplicación y la recuperación desde la bandeja.

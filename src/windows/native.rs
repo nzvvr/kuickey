@@ -249,13 +249,34 @@ impl Native {
                     super::placement::bottom_center
                 };
                 let panel = layout(rect.right - rect.left, rect.bottom - rect.top, x, y);
-                let _ = SetWindowPos(
-                    self.hwnd,
-                    Some(HWND_TOPMOST),
+                // Placement describes the client area. Even a titlebar-less
+                // GPUI popup can have invisible Win32 frame insets.
+                let (mut outer, mut client, mut origin) =
+                    (RECT::default(), RECT::default(), POINT::default());
+                let (mut left, mut top, mut width, mut height) = (
                     rect.left + panel.x,
                     rect.top + panel.y,
                     panel.width,
                     panel.height,
+                );
+                if GetWindowRect(self.hwnd, &mut outer).is_ok()
+                    && GetClientRect(self.hwnd, &mut client).is_ok()
+                    && ClientToScreen(self.hwnd, &mut origin).as_bool()
+                {
+                    let dpi = GetDpiForWindow(self.hwnd).max(1) as i32;
+                    let scale = |n: i32| (n * x as i32 + dpi / 2) / dpi;
+                    left -= scale(origin.x - outer.left);
+                    top -= scale(origin.y - outer.top);
+                    width += scale(outer.right - outer.left - client.right);
+                    height += scale(outer.bottom - outer.top - client.bottom);
+                }
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_TOPMOST),
+                    left,
+                    top,
+                    width,
+                    height,
                     SWP_SHOWWINDOW,
                 );
             }

@@ -85,6 +85,11 @@ impl Panel {
                     no
                 },
             ),
+            Setting::Providers => (
+                Icon::CODEX,
+                self.tr("Agent providers", "Proveedores de Agentes").into(),
+                self.provider_status(),
+            ),
             Setting::OpenAgents => (
                 Icon::CHAT,
                 self.tr("Open Agents", "Abrir Agentes").into(),
@@ -203,7 +208,7 @@ impl Panel {
 
     pub(super) fn rows(&self) -> Vec<Row> {
         match self.mode {
-            Mode::Agents => vec![],
+            Mode::Agents | Mode::Providers => vec![],
             Mode::Settings | Mode::Capture => self
                 .options()
                 .into_iter()

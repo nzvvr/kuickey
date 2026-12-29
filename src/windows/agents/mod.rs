@@ -142,6 +142,29 @@ impl Agents {
 }
 
 impl Panel {
+    pub(super) fn provider_status(&self) -> &'static str {
+        if self.agents.installing.is_some() {
+            return self.tr("Installing Codex…", "Instalando Codex…");
+        }
+        match self.agents.rpc.status {
+            Status::Ready => self.tr("OpenAI connected", "OpenAI conectado"),
+            Status::WaitingForLogin => self.tr("Waiting for sign-in", "Esperando inicio de sesión"),
+            Status::SignedOut => self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
+            Status::Connecting => self.tr("Connecting…", "Conectando…"),
+            Status::Offline => self.tr("Set up OpenAI (optional)", "Configurar OpenAI (opcional)"),
+        }
+    }
+
+    // Reuse the account menu without opening the composer or loading a chat.
+    pub(super) fn configure_providers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.switch(Mode::Providers, window, cx);
+        self.agents.menus = vec![Menu::Accounts];
+        self.agents.reset_list();
+        if self.agents.transport.is_none() && self.agents.installing.is_none() {
+            self.connect_agents();
+        }
+    }
+
     pub(super) fn show_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.present(true, window, cx);
         self.switch(Mode::Agents, window, cx);
@@ -202,7 +225,9 @@ impl Panel {
         a.epoch += 1;
         a.transport = None;
         a.rpc = Codex::default();
-        a.menus.clear();
+        if self.mode != Mode::Providers {
+            a.menus.clear();
+        }
         a.installing = Some(0);
         let home = self.dir.join("codex");
         let ui = self.worker.ui.clone();
@@ -221,7 +246,7 @@ impl Panel {
     }
     pub(super) fn agent_progress(&mut self, percent: u8, cx: &mut Context<Self>) {
         self.agents.installing = Some(percent);
-        if self.mode == Mode::Agents {
+        if matches!(self.mode, Mode::Agents | Mode::Providers | Mode::Settings) {
             cx.notify()
         }
     }
@@ -255,7 +280,7 @@ impl Panel {
                 self.agents.error = Some(note.into());
             }
         }
-        if self.mode == Mode::Agents {
+        if matches!(self.mode, Mode::Agents | Mode::Providers | Mode::Settings) {
             cx.notify();
         }
     }
@@ -270,6 +295,7 @@ impl Panel {
             return;
         }
         let a = &mut self.agents;
+        let previous = a.rpc.status;
         let pending = a.rpc.questions.len();
         match packet {
             Ok(v) => {
@@ -307,13 +333,19 @@ impl Panel {
                 a.persist(&self.dir);
             }
         }
+        if self.mode == Mode::Providers && previous != a.rpc.status {
+            // Never let a click or key intended for one account state trigger
+            // an action that replaced it, such as signing out after login.
+            a.reset_list();
+            self.rows_revision += 1;
+        }
         if a.menu() == Some(Menu::Question) && a.question().is_none() {
             a.menus.clear();
             if self.mode == Mode::Agents {
                 a.sync(window, cx)
             }
         }
-        if self.mode == Mode::Agents {
+        if matches!(self.mode, Mode::Agents | Mode::Providers | Mode::Settings) {
             cx.notify()
         }
     }
@@ -430,7 +462,7 @@ impl Panel {
             }
             return true;
         }
-        if mods.control && key == "n" {
+        if self.mode == Mode::Agents && mods.control && key == "n" {
             self.agent_action(Action::New, window, cx);
             return true;
         }

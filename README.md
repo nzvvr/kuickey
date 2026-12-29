@@ -56,6 +56,8 @@ Choose **Update and restart** or turn on **Update on exit** for the current sess
 
 ## Agents (alpha)
 
+On first launch, **Agent providers** appears directly below the two shortcuts in Settings. Choose **OpenAI** to set up Codex or **Skip for now** to keep using the local launcher. Return to **Settings → Agent providers** at any time, including after an upgrade.
+
 Open **Agents** next to the settings button in the launcher, choose **Open Agents** in Settings or use the tray menu. **Agents shortcut** is optional. The version in Settings identifies the running copy. If you have an old portable copy running, quit from the tray before launching a newer copy.
 
 Shortcnt can reuse an existing [Codex CLI](https://developers.openai.com/codex/cli/) on PATH. If Codex is missing, select **OpenAI** in the provider list to download [Codex App Server for Windows x64](https://github.com/openai/codex/releases/tag/rust-v0.180.0) once (167 MB). Shortcnt verifies the package before extracting it into its private profile. The download continues when you hide the panel. Select **Sign in with ChatGPT**, finish in the browser and reopen Agents. Using the local launcher alone never downloads or starts Codex.
