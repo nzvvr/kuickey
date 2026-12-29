@@ -12,6 +12,7 @@ Shortcnt targets Windows 11 x64. Use the toolchain and Windows SDK described in 
 | `src/windows/agents/` | Render the GPUI composer and menus, route keyboard actions and present pending questions. |
 | `src/launch.rs` | Track pending launches across focus changes and record successful choices. |
 | `src/windows/mod.rs`, `worker.rs` | Coordinate panel state, background indexing, queries and icon loading. Keep blocking work off the rendering path. |
+| `src/windows/ui.rs` | Share the agent palette, typography, cards, inputs, menu rows, badges, buttons and keycaps between both panels. |
 | `src/windows/interaction.rs`, `rows.rs`, `view.rs` | Handle keyboard input and settings, prepare localized rows and render the cards. |
 | `src/windows/native.rs`, `placement.rs`, `shell.rs` | Manage the window, taskbar position, hotkey, tray and Windows Shell actions. |
 | `src/windows/hairline.rs`, `papirus.rs` | Render interface symbols and resolve application and file icons. |
@@ -28,7 +29,7 @@ For a managed runtime update, pin the version, byte count and SHA-256 from the [
 
 Follow the [Shortcnt brand guide](assets/brand/) for the Ocaso palette and localized installer titles. Use the gradient on branded backgrounds and keep the logo monochrome. Choose `mono-dark` for white artwork on dark surfaces and `mono-light` for black artwork on light surfaces. Keep the keycap interior transparent.
 
-The launcher embeds both SVG logos. Windows uses `shortcnt.ico` for dark surfaces and `shortcnt-light.ico` for light ones. When changing the keycap, export both icons at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. The Ocaso build combines the white SVG and background at 2× resolution. Keep the 164 × 314 px welcome image and 150 × 57 px header in `assets/` for the standard wizard and uninstaller.
+The composer embeds both monochrome keycap SVGs. Windows uses `shortcnt.ico` for dark surfaces and `shortcnt-light.ico` for light ones. When changing the keycap, export both icons at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. The Ocaso build combines the white SVG and background at 2× resolution. Keep the 164 × 314 px welcome image and 150 × 57 px header in `assets/` for the standard wizard and uninstaller.
 
 For installer changes, run `rustup target add i686-pc-windows-msvc` once and check the plug-in with `cargo clippy --locked -p ocaso --all-targets --target i686-pc-windows-msvc -- -D warnings`. Run `cargo test --locked -p ocaso --lib` on any host to check version comparisons, launcher replacement and corner blending. NSIS extracts the bundle into its private plug-in directory. Ocaso stages the managed files on the install volume, checks the launcher SHA-256 before and after replacement and keeps backups until registration succeeds. Silent setup (`/S`) uses the same checks. The in-app updater provides its PID to wait for exit. Restart Manager diagnoses holders without terminating them.
 

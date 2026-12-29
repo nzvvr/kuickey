@@ -101,6 +101,27 @@ impl Native {
         }
     }
 
+    // GPUI draws relative to the client area. SetWindowPos and SetWindowRgn
+    // both work relative to the outer window, including invisible frame edges.
+    fn frame(&self) -> RECT {
+        let (mut outer, mut client, mut origin) =
+            (RECT::default(), RECT::default(), POINT::default());
+        unsafe {
+            if GetWindowRect(self.hwnd, &mut outer).is_err()
+                || GetClientRect(self.hwnd, &mut client).is_err()
+                || !ClientToScreen(self.hwnd, &mut origin).as_bool()
+            {
+                return RECT::default();
+            }
+        }
+        RECT {
+            left: origin.x - outer.left,
+            top: origin.y - outer.top,
+            right: outer.right - origin.x - client.right,
+            bottom: outer.bottom - origin.y - client.bottom,
+        }
+    }
+
     // A transparent HWND still intercepts clicks. Only the two visible surfaces
     // should belong to the launcher, even when the results list is short.
     pub fn clip_to_cards(&self, cards: Vec<Bounds<Pixels>>, scale: f32) {
@@ -111,8 +132,11 @@ impl Native {
         let Some(region) = Self::card_region(&shape.0, scale) else {
             return;
         };
+        let frame = self.frame();
         unsafe {
-            if SetWindowRgn(self.hwnd, Some(*region), true) != 0 {
+            if OffsetRgn(*region, frame.left, frame.top) != RGN_ERROR
+                && SetWindowRgn(self.hwnd, Some(*region), true) != 0
+            {
                 // Windows owns the region after a successful call.
                 std::mem::forget(region);
                 self.shape.replace(shape);
@@ -249,34 +273,18 @@ impl Native {
                     super::placement::bottom_center
                 };
                 let panel = layout(rect.right - rect.left, rect.bottom - rect.top, x, y);
-                // Placement describes the client area. Even a titlebar-less
-                // GPUI popup can have invisible Win32 frame insets.
-                let (mut outer, mut client, mut origin) =
-                    (RECT::default(), RECT::default(), POINT::default());
-                let (mut left, mut top, mut width, mut height) = (
-                    rect.left + panel.x,
-                    rect.top + panel.y,
-                    panel.width,
-                    panel.height,
-                );
-                if GetWindowRect(self.hwnd, &mut outer).is_ok()
-                    && GetClientRect(self.hwnd, &mut client).is_ok()
-                    && ClientToScreen(self.hwnd, &mut origin).as_bool()
-                {
-                    let dpi = GetDpiForWindow(self.hwnd).max(1) as i32;
-                    let scale = |n: i32| (n * x as i32 + dpi / 2) / dpi;
-                    left -= scale(origin.x - outer.left);
-                    top -= scale(origin.y - outer.top);
-                    width += scale(outer.right - outer.left - client.right);
-                    height += scale(outer.bottom - outer.top - client.bottom);
-                }
+                let frame = self.frame();
+                let dpi = GetDpiForWindow(self.hwnd).max(1) as i32;
+                let scale = |n: i32, target: u32| (n * target as i32 + dpi / 2) / dpi;
+                let left = scale(frame.left, x);
+                let top = scale(frame.top, y);
                 let _ = SetWindowPos(
                     self.hwnd,
                     Some(HWND_TOPMOST),
-                    left,
-                    top,
-                    width,
-                    height,
+                    rect.left + panel.x - left,
+                    rect.top + panel.y - top,
+                    panel.width + left + scale(frame.right, x),
+                    panel.height + top + scale(frame.bottom, y),
                     SWP_SHOWWINDOW,
                 );
             }
@@ -415,20 +423,24 @@ mod tests {
 
     #[test]
     fn card_mask_keeps_soft_edges_but_excludes_the_gap() {
-        let cards = [0., 74.].map(|y| Bounds::new(point(px(0.), px(y)), size(px(100.), px(64.))));
+        use super::super::placement::{BAR_HEIGHT, GAP};
+        let height = BAR_HEIGHT as f32;
+        let gap = GAP as f32;
+        let cards = [0., height + gap]
+            .map(|y| Bounds::new(point(px(0.), px(y)), size(px(100.), px(height))));
         for scale in [1., 1.25, 1.5, 1.75, 2.] {
             let region = Native::card_region(&cards, scale).unwrap();
             let contains = |x, y| unsafe { PtInRegion(*region, x, y).as_bool() };
             let middle = (50. * scale) as i32;
             assert!(!contains(0, 0));
             assert!(contains(middle, 0));
-            assert!(!contains(middle, (69. * scale) as i32));
-            assert!(contains(middle, (90. * scale) as i32));
+            assert!(!contains(middle, ((height + gap / 2.) * scale) as i32));
+            assert!(contains(middle, ((height + gap + 12.) * scale) as i32));
 
             // GPUI shades samples up to half a pixel beyond the curve.
             let radius = super::super::placement::RADIUS * scale;
             let right = (100. * scale) as i32 - 1;
-            let bottom = (64. * scale) as i32 - 1;
+            let bottom = (height * scale) as i32 - 1;
             for y in 0..radius as i32 {
                 for x in 0..radius as i32 {
                     let dx = radius - x as f32 - 0.5;

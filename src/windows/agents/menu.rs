@@ -314,11 +314,14 @@ impl Panel {
                         Connect,
                     ),
                 ],
-                Status::SignedOut => vec![Row::new(
-                    self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
-                    provider,
-                    Connect,
-                )],
+                Status::SignedOut => vec![
+                    Row::new(
+                        self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT"),
+                        provider,
+                        Connect,
+                    )
+                    .detail("OpenAI"),
+                ],
                 Status::WaitingForLogin => vec![Row::new(
                     self.tr("Cancel sign-in", "Cancelar inicio de sesión"),
                     Icon::STOP,
@@ -396,14 +399,30 @@ impl Panel {
             ],
         };
         if self.mode == Mode::Providers {
-            let label = if a.installing.is_some() || rpc.status == Status::WaitingForLogin {
-                self.tr("Continue in the background", "Continuar en segundo plano")
-            } else if rpc.status == Status::Ready {
-                self.tr("Done", "Listo")
+            // Enter should complete setup after sign-in, and leave a
+            // pending browser login running when returning to Settings.
+            let background = self.tr("Continue in the background", "Continuar en segundo plano");
+            if rpc.status == Status::Ready {
+                rows.insert(
+                    0,
+                    Row::new(self.tr("Done", "Listo"), Icon::TICK, Back)
+                        .detail(self.provider_status()),
+                );
+            } else if rpc.status == Status::WaitingForLogin {
+                rows.insert(
+                    0,
+                    Row::new(background, Icon::BACK, Back)
+                        .detail(self.tr("Finish in the browser", "Termina en el navegador")),
+                );
+            } else if a.installing.is_some() {
+                rows.push(Row::new(background, Icon::BACK, Back));
             } else {
-                self.tr("Skip for now", "Omitir por ahora")
-            };
-            rows.push(Row::new(label, Icon::BACK, Back));
+                rows.push(Row::new(
+                    self.tr("Skip for now", "Omitir por ahora"),
+                    Icon::BACK,
+                    Back,
+                ));
+            }
         }
         rows
     }
@@ -564,6 +583,9 @@ impl Panel {
                     );
                     close = false;
                 } else {
+                    // A sign-out from Settings can precede the first chat.
+                    // Load saved threads so the logout response clears their IDs.
+                    a.load_book(&self.dir);
                     a.rpc.logout()
                 }
             }

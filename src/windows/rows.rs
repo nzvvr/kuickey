@@ -12,6 +12,7 @@ pub(super) enum RowKind {
     Calculation,
     Shortcut,
     QuickSelect,
+    Submenu,
 }
 
 pub(super) struct Row {
@@ -31,6 +32,7 @@ impl Panel {
         let kind = match item {
             Setting::Hotkey | Setting::AgentsHotkey => RowKind::Shortcut,
             Setting::QuickSelect => RowKind::QuickSelect,
+            Setting::Providers | Setting::OpenAgents => RowKind::Submenu,
             _ => RowKind::Standard,
         };
         let system = self.tr("System", "Sistema");

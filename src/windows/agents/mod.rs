@@ -97,6 +97,19 @@ impl Agents {
             .iter()
             .find(|q| q.chat == self.book.active)
     }
+    fn load_book(&mut self, dir: &Path) {
+        if !self.loaded {
+            match Book::load(&dir.join("agents.json")) {
+                Ok(book) => {
+                    self.book = book;
+                    self.loaded = true;
+                    self.store_error = false;
+                }
+                Err(_) => self.store_error = true,
+            }
+        }
+    }
+
     pub(super) fn persist(&mut self, dir: &Path) {
         if self.loaded {
             self.store_error = self.book.save(&dir.join("agents.json")).is_err();
@@ -173,16 +186,7 @@ impl Panel {
         a.input.update(cx, |field, cx| {
             field.set_placeholder(placeholder, window, cx)
         });
-        if !a.loaded {
-            match Book::load(&self.dir.join("agents.json")) {
-                Ok(book) => {
-                    a.book = book;
-                    a.loaded = true;
-                    a.store_error = false;
-                }
-                Err(_) => a.store_error = true,
-            }
-        }
+        a.load_book(&self.dir);
         a.menus.clear();
         if let Some(q) = a.rpc.questions.last() {
             a.book.active = q.chat;
@@ -334,8 +338,8 @@ impl Panel {
             }
         }
         if self.mode == Mode::Providers && previous != a.rpc.status {
-            // Never let a click or key intended for one account state trigger
-            // an action that replaced it, such as signing out after login.
+            // Discard the previous selection and any in-flight mouse press
+            // when a sign-in or connection replaces the available actions.
             a.reset_list();
             self.rows_revision += 1;
         }

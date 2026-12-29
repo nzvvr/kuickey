@@ -196,12 +196,15 @@ impl Panel {
                 p.label(
                     row.label,
                     row.description,
-                    false,
+                    selected,
                     self.rendered_keys.digit(i),
                 )
                 .when(calculation, |d| d.font_family(MONO)),
             )
             .child(detail.flex_none())
+            .when(matches!(row.kind, RowKind::Submenu), |d| {
+                d.child(Icon::RIGHT.render(p.muted, false))
+            })
             .on_click(cx.listener(move |this, _, window, cx| match this.mode {
                 _ if !current(this) => (),
                 Mode::Search if this.pending.is_some() || i >= this.hits.len() => (),
