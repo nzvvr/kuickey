@@ -2,6 +2,12 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
+## Unreleased
+
+- If Shortcnt is running, setup explains how to quit from the system tray and lets you retry in the same window. It checks the launcher before and after replacement and reads back the installed version before offering to open it.
+- Open Agents directly from the launcher or Settings. The Settings footer shows the running version.
+- Selecting OpenAI can download and verify a private copy of Codex App Server when Codex is missing. The launcher and calculator keep working offline.
+
 ## 0.1.0-alpha.8
 
 - Added a native Agents panel with ChatGPT sign-in through an optional Codex CLI installation, live model selection, read-only projects, local chat history and pending questions.

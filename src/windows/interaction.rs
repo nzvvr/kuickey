@@ -35,6 +35,7 @@ impl PendingSearch {
 pub(super) enum Setting {
     Hotkey,
     AgentsHotkey,
+    OpenAgents,
     QuickSelect,
     Theme,
     Language,
@@ -49,6 +50,7 @@ impl Panel {
         let mut rows = vec![
             Setting::Hotkey,
             Setting::AgentsHotkey,
+            Setting::OpenAgents,
             Setting::QuickSelect,
             Setting::Theme,
             Setting::Language,
@@ -128,6 +130,10 @@ impl Panel {
             return;
         };
         match option {
+            Setting::OpenAgents => {
+                self.show_agents(window, cx);
+                return;
+            }
             Setting::Hotkey | Setting::AgentsHotkey => {
                 self.mode = Mode::Capture;
                 self.status = None;

@@ -8,7 +8,10 @@ use gpui_base::input::{InputEvent, InputState, TextareaState};
 use menu::{Action, Menu};
 use shortcnt::agents::{
     self, Book, Project,
-    codex::{Codex, Status, Transport},
+    codex::{
+        Codex, Status, Transport,
+        package::{self, SetupError},
+    },
 };
 use std::{
     collections::HashMap,
@@ -24,6 +27,7 @@ pub(super) struct Agents {
     store_error: bool,
     rpc: Codex,
     transport: Option<Transport>,
+    installing: Option<u8>,
     epoch: u64,
     menus: Vec<Menu>,
     cursor: usize,
@@ -70,6 +74,7 @@ impl Agents {
             book: Book::default(),
             rpc: Codex::default(),
             transport: None,
+            installing: None,
             epoch: 0,
             menus: vec![],
             cursor: 0,
@@ -159,13 +164,16 @@ impl Panel {
         }
         a.reset_list();
         a.sync(window, cx);
-        if self.agents.transport.is_none() {
+        if self.agents.transport.is_none() && self.agents.installing.is_none() {
             self.connect_agents()
         }
         cx.notify()
     }
     fn connect_agents(&mut self) {
         let a = &mut self.agents;
+        if a.installing.is_some() {
+            return;
+        }
         a.epoch += 1;
         let epoch = a.epoch;
         let ui = self.worker.ui.clone();
@@ -175,6 +183,71 @@ impl Panel {
         a.rpc = Codex::default();
         a.rpc.initialize();
         a.flush();
+    }
+    fn install_codex(&mut self, cx: &mut Context<Self>) {
+        let a = &mut self.agents;
+        if a.installing.is_some() || a.rpc.status != Status::Offline {
+            return;
+        }
+        a.epoch += 1;
+        a.transport = None;
+        a.rpc = Codex::default();
+        a.menus.clear();
+        a.installing = Some(0);
+        let home = self.dir.join("codex");
+        let ui = self.worker.ui.clone();
+        let launch = std::thread::Builder::new()
+            .name("codex-setup".into())
+            .spawn(move || {
+                let result = package::install(&home, |percent| {
+                    let _ = ui.try_send(Event::AgentDownload(percent));
+                });
+                let _ = ui.try_send(Event::AgentInstalled(result));
+            });
+        if launch.is_err() {
+            self.agent_installed(Err(SetupError::Download), cx);
+        }
+        cx.notify();
+    }
+    pub(super) fn agent_progress(&mut self, percent: u8, cx: &mut Context<Self>) {
+        self.agents.installing = Some(percent);
+        if self.mode == Mode::Agents {
+            cx.notify()
+        }
+    }
+    pub(super) fn agent_installed(
+        &mut self,
+        result: Result<(), SetupError>,
+        cx: &mut Context<Self>,
+    ) {
+        self.agents.installing = None;
+        match result {
+            Ok(()) => self.connect_agents(),
+            Err(error) => {
+                let note = match error {
+                    SetupError::Download => self.tr(
+                        "Could not download Codex. Retry",
+                        "No se pudo descargar Codex. Reintentar",
+                    ),
+                    SetupError::Integrity => self.tr(
+                        "Invalid Codex download. Retry",
+                        "La descarga de Codex no pasó la verificación. Reintentar",
+                    ),
+                    SetupError::Storage => self.tr(
+                        "Check free space and retry",
+                        "Comprueba el espacio libre y vuelve a intentarlo",
+                    ),
+                    SetupError::Extract => self.tr(
+                        "Could not unpack Codex. Retry",
+                        "No se pudo descomprimir Codex. Reintentar",
+                    ),
+                };
+                self.agents.error = Some(note.into());
+            }
+        }
+        if self.mode == Mode::Agents {
+            cx.notify();
+        }
     }
     pub(super) fn agent_packet(
         &mut self,

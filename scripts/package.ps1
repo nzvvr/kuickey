@@ -12,6 +12,12 @@ try {
     $binary = Join-Path $output "$target/release/shortcnt.exe"
     $exe = Get-Item -LiteralPath $binary
     $info = $exe.VersionInfo
+    $metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read workspace version' }
+    $launcher = $metadata.packages | Where-Object name -eq 'shortcnt'
+    if (!$launcher.version -or $info.ProductVersion -cne $launcher.version) {
+        throw "Launcher version $($info.ProductVersion) does not match Cargo version $($launcher.version)"
+    }
     if ($info.ProductName -cne 'Shortcnt' -or $info.OriginalFilename -cne 'shortcnt.exe') {
         throw 'Missing Shortcnt version resources'
     }
@@ -51,12 +57,13 @@ try {
         $version = $info.ProductVersion
         $fileVersion = $info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart -join '.'
         $source = $exe.FullName
+        $digest = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
         # Remove only files shipped by Shortcnt, even if the user added other SVGs.
         $cleanup = Join-Path $exe.DirectoryName 'papirus-uninstall.nsh'
         Get-ChildItem -LiteralPath 'assets/papirus' -File | ForEach-Object {
             'Delete "$INSTDIR\papirus\{0}"' -f $_.Name
         } | Set-Content -LiteralPath $cleanup -Encoding utf8
-        & $makensis /V2 /WX /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DAPP_BINARY=$source" "/DOCASO_DIR=$($plugin.DirectoryName)" "/DPAPIRUS_UNINSTALL=$cleanup" scripts/installer.nsi
+        & $makensis /V2 /WX /INPUTCHARSET UTF8 "/DAPP_VERSION=$version" "/DFILE_VERSION=$fileVersion" "/DAPP_BINARY=$source" "/DAPP_SHA256=$digest" "/DOCASO_DIR=$($plugin.DirectoryName)" "/DPAPIRUS_UNINSTALL=$cleanup" scripts/installer.nsi
         if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
         Get-FileHash -LiteralPath 'dist/shortcnt-windows-x64-setup.exe' -Algorithm SHA256
     }

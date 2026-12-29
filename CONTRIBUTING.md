@@ -22,13 +22,15 @@ Keep module-specific tests alongside the Rust code. Use `tests/` for end-to-end 
 
 To check the installed Codex CLI, run `cargo test --locked --test codex_cli -- --ignored`. The test uses a temporary profile, reads the account status and lists models. It never starts a model turn. Protocol unit tests use local messages and run without the CLI.
 
+For a managed runtime update, pin the version, byte count and SHA-256 from the [official OpenAI release](https://github.com/openai/codex/releases) in `src/agents/codex/package.rs`. Place the matching `codex-app-server-package-x86_64-pc-windows-msvc.tar.gz` in `target/` and run `cargo test --locked --lib official_package_installs_once -- --ignored` to verify and unpack the archive without executing it.
+
 ## Brand assets
 
 Follow the [Shortcnt brand guide](assets/brand/) for the Ocaso palette and localized installer titles. Use the gradient on branded backgrounds and keep the logo monochrome. Choose `mono-dark` for white artwork on dark surfaces and `mono-light` for black artwork on light surfaces. Keep the keycap interior transparent.
 
 The launcher embeds both SVG logos. Windows uses `shortcnt.ico` for dark surfaces and `shortcnt-light.ico` for light ones. When changing the keycap, export both icons at 16, 20, 24, 32, 40, 48, 64, 96, 128 and 256 px. The Ocaso build combines the white SVG and background at 2× resolution. Keep the 164 × 314 px welcome image and 150 × 57 px header in `assets/` for the standard wizard and uninstaller.
 
-For installer changes, run `rustup target add i686-pc-windows-msvc` once and check the plug-in with `cargo clippy --locked -p ocaso --all-targets --target i686-pc-windows-msvc -- -D warnings`. Run `cargo test --locked -p ocaso --lib` on any host to check version comparisons and corner blending. NSIS owns file operations and passes the installed version to Ocaso before overwriting an installation. Silent setup (`/S`) uses the same version check and skips the window.
+For installer changes, run `rustup target add i686-pc-windows-msvc` once and check the plug-in with `cargo clippy --locked -p ocaso --all-targets --target i686-pc-windows-msvc -- -D warnings`. Run `cargo test --locked -p ocaso --lib` on any host to check version comparisons, launcher replacement and corner blending. NSIS stages the executable in the installation folder. Ocaso checks its SHA-256 before and after replacement. Silent setup (`/S`) uses the same checks and exits with an error if the launcher is running.
 
 ## Branches and commits
 
@@ -49,6 +51,8 @@ cargo test --locked --release --all-targets
 Commit `Cargo.lock` with dependency changes. For compiler upgrades, update `rust-toolchain.toml` and run the same checks. CI caches dependencies and runs `cargo audit` on pushes, pull requests and weekly. Investigate warnings and fix known vulnerabilities before releasing. To run the audit locally, install `cargo-audit` with `cargo install cargo-audit --locked`.
 
 Pin GitHub Actions to full commit hashes and record their release versions in comments. Windows CI verifies the portable archive and exercises installation, migration, reinstallation and removal on a disposable runner. Run the installer test only in a clean Windows profile because it writes to the Start menu and registry.
+
+The upgrade test downloads the published alpha.4 ZIP, checks its pinned SHA-256 and extracts the previous launcher without running it. To run offline, pass the same archive to `./tests/installer.ps1 -PreviousZip <path>` in PowerShell 7.
 
 ## Performance checks
 

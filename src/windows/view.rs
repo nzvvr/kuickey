@@ -190,6 +190,24 @@ impl Panel {
             )
             .child(
                 div()
+                    .id("open-agents")
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .rounded_full()
+                    .px(px(9.))
+                    .h(px(28.))
+                    .text_color(rgb(p.muted))
+                    .text_size(px(12.))
+                    .hover(move |s| s.bg(rgb(p.tile)).text_color(rgb(p.text)))
+                    .on_click(cx.listener(|this, _, window, cx| this.show_agents(window, cx)))
+                    .child(bar_icon(Icon::CHAT, p.muted))
+                    .child(self.tr("Agents", "Agentes")),
+            )
+            .child(
+                div()
                     .id("settings")
                     .cursor_pointer()
                     .rounded(px(9.))
@@ -482,7 +500,16 @@ impl Panel {
             .items_center()
             .gap(px(6.))
             .text_size(px(12.))
-            .child(img(logo(self.dark)).w(px(85.)).h(px(18.)).flex_none());
+            .child(img(logo(self.dark)).w(px(85.)).h(px(18.)).flex_none())
+            .when(self.mode == Mode::Settings && self.status.is_none(), |d| {
+                d.child(
+                    div()
+                        .text_color(rgb(p.muted))
+                        .font_family(MONO)
+                        .text_size(px(11.))
+                        .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                )
+            });
         footer = footer.child(
             div()
                 .flex_1()

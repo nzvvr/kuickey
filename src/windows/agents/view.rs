@@ -470,11 +470,20 @@ impl Panel {
         if a.menu().is_some() {
             return None;
         }
+        if let Some(percent) = a.installing {
+            return Some((self.download_status(percent), Action::None));
+        }
         let title = match a.rpc.status {
-            Status::Offline => self.tr(
-                "Codex CLI unavailable. Install or retry",
-                "Codex CLI no disponible. Instalar o reintentar",
-            ),
+            Status::Offline => {
+                return Some((
+                    self.tr(
+                        "Choose a provider to start chatting",
+                        "Elige un proveedor para empezar a conversar",
+                    )
+                    .into(),
+                    Action::Open(Menu::Provider),
+                ));
+            }
             Status::SignedOut => {
                 return Some((
                     self.tr("Sign in with ChatGPT", "Iniciar sesión con ChatGPT")

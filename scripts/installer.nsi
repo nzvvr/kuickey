@@ -55,12 +55,14 @@ LangString InstallerCaption ${LANG_ENGLISH} "Shortcnt installer"
 LangString InstallerCaption ${LANG_SPANISH} "Instalador Shortcnt"
 LangString Unsupported ${LANG_ENGLISH} "Shortcnt requires Windows 11 x64."
 LangString Unsupported ${LANG_SPANISH} "Shortcnt requiere Windows 11 x64."
-LangString CloseApp ${LANG_ENGLISH} "Quit Shortcnt from the system tray and try again."
-LangString CloseApp ${LANG_SPANISH} "Cierra Shortcnt desde la bandeja del sistema y vuelve a intentarlo."
+LangString CloseApp ${LANG_ENGLISH} "Right-click the Shortcnt icon in the system tray, choose Quit and try again."
+LangString CloseApp ${LANG_SPANISH} "Junto al reloj, haz clic derecho en el icono de Shortcnt, elige «Salir» y vuelve a intentarlo."
 LangString CloseLegacy ${LANG_ENGLISH} "Quit Kuickey from the system tray before upgrading to Shortcnt."
 LangString CloseLegacy ${LANG_SPANISH} "Cierra Kuickey desde la bandeja del sistema antes de actualizar a Shortcnt."
 LangString SetupFailed ${LANG_ENGLISH} "Windows could not finish installing Shortcnt."
 LangString SetupFailed ${LANG_SPANISH} "Windows no pudo completar la instalación de Shortcnt."
+LangString ReplaceFailed ${LANG_ENGLISH} "Could not replace or verify shortcnt.exe. Quit Shortcnt from the tray and retry."
+LangString ReplaceFailed ${LANG_SPANISH} "No se pudo sustituir o verificar shortcnt.exe. Sal de Shortcnt desde la bandeja y reintenta."
 LangString VersionBlocked ${LANG_ENGLISH} "The installed version is newer or could not be verified. Shortcnt was not changed."
 LangString VersionBlocked ${LANG_SPANISH} "La versión instalada es más reciente o no se pudo verificar. Shortcnt sigue sin cambios."
 
@@ -185,8 +187,33 @@ Section "Shortcnt"
     !insertmacro CheckClosed Shortcnt CloseApp
     !insertmacro CheckClosed Kuickey CloseLegacy
     !insertmacro Progress 10
+    ClearErrors
     SetOutPath "$INSTDIR"
-    File "/oname=shortcnt.exe" "${APP_BINARY}"
+    IfErrors payload_failed
+    ; Keep the working binary intact while extracting. Ocaso checks the
+    ; package digest before and after the same-directory replacement.
+    GetTempFileName $5 "$INSTDIR"
+    IfErrors payload_failed
+    SetOverwrite on
+    File "/oname=$5" "${APP_BINARY}"
+    IfErrors payload_cleanup
+    StrCpy $0 "install"
+    StrCpy $1 "$5"
+    StrCpy $2 "$INSTDIR\shortcnt.exe"
+    StrCpy $3 "${APP_SHA256}"
+    ${If} $OcasoActive == "1"
+        ocaso::Page /NOUNLOAD
+    ${Else}
+        ocaso::Page
+    ${EndIf}
+    StrCmp $0 "1" payload_ready
+    payload_cleanup:
+        Delete "$5"
+    payload_failed:
+        StrCpy $SetupError "$(ReplaceFailed)"
+        MessageBox MB_ICONSTOP|MB_OK "$(ReplaceFailed)" /SD IDOK
+        Abort
+    payload_ready:
     File "..\LICENSE"
     File "..\assets\fonts\Geist-OFL.txt"
     !insertmacro Progress 65
@@ -208,6 +235,12 @@ Section "Shortcnt"
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
     WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
     ${If} ${Errors}
+        MessageBox MB_ICONSTOP|MB_OK "$(SetupFailed)" /SD IDOK
+        Abort
+    ${EndIf}
+    ; Read back the same location and version the next update will see.
+    Call ReadInstalled
+    ${If} $3 != "${APP_VERSION}"
         MessageBox MB_ICONSTOP|MB_OK "$(SetupFailed)" /SD IDOK
         Abort
     ${EndIf}

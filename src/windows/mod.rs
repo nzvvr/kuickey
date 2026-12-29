@@ -39,6 +39,8 @@ enum Event {
     Agents,
     ToggleAgents,
     AgentPacket(u64, Result<serde_json::Value, std::io::ErrorKind>),
+    AgentDownload(u8),
+    AgentInstalled(Result<(), shortcnt::agents::codex::package::SetupError>),
     AgentFolder(Result<Option<Vec<PathBuf>>, ()>),
     Show,
     Hide,
@@ -381,6 +383,8 @@ impl Panel {
             | Event::Hide
                 if self.choosing => {}
             Event::AgentPacket(epoch, packet) => self.agent_packet(epoch, packet, window, cx),
+            Event::AgentDownload(percent) => self.agent_progress(percent, cx),
+            Event::AgentInstalled(result) => self.agent_installed(result, cx),
             Event::AgentFolder(result) => self.agent_folder(result, window, cx),
             Event::Agents => self.show_agents(window, cx),
             Event::ToggleAgents | Event::Toggle(_) if self.mode == Mode::Capture => {

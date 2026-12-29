@@ -48,8 +48,8 @@ La calculadora admite coma y punto decimal, potencias con `^`, raíces, porcenta
 
 ## Agentes en la versión alfa
 
-1. Instala [Codex CLI](https://developers.openai.com/codex/cli/) y comprueba en una terminal nueva que `codex --version` responde. Reinicia Shortcnt si cambió el PATH. El buscador y la calculadora funcionan sin Codex.
-2. Haz clic derecho en el icono de la bandeja y elige **Agentes**. Selecciona **Iniciar sesión con ChatGPT**, completa el proceso en el navegador y abre otra vez Agentes. Shortcnt usa un perfil de Codex propio. El acceso y los límites de uso dependen de tu cuenta.
+1. Pulsa **Agentes** junto al engranaje del buscador, elige **Configuración → Abrir Agentes** o usa el menú de la bandeja. El atajo es opcional. En el pie de Configuración aparece la versión activa. Si ves «Atajo global», sal de la copia anterior desde la bandeja antes de abrir la actual.
+2. Si ya tienes Codex CLI en el PATH, Shortcnt puede usarlo. Si falta, selecciona **OpenAI** en la lista de proveedores para descargar [Codex App Server para Windows x64](https://github.com/openai/codex/releases/tag/rust-v0.180.0) una sola vez (167 MB). Shortcnt comprueba el SHA-256 antes de extraerlo en `%LOCALAPPDATA%\Shortcnt\codex\runtime`. Puedes ocultar el panel mientras se instala. Luego elige **Iniciar sesión con ChatGPT**, completa el proceso en el navegador y abre otra vez Agentes. El acceso y los límites de uso dependen de tu cuenta.
 3. Puedes conversar **Sin proyecto** o abrir **Proyectos → Crear nuevo proyecto**, elegir una carpeta y guardar el nombre. Elige **Solo lectura** o **Proponer cambios** para pedir una propuesta en texto. Ambos modos solicitan acceso de solo lectura. Al quitar un proyecto de la lista, la carpeta permanece en el disco.
 4. Escribe una consulta y pulsa Enter. Mayús + Enter añade una línea. Puedes ocultar el panel y seguir usando el buscador mientras Codex responde. Si Codex solicita una aclaración, el atajo de agentes abre la última pregunta pendiente. Elige una opción o escribe tu respuesta. Al salir de Shortcnt se interrumpen las tareas en curso.
 
@@ -92,6 +92,7 @@ rustup target add i686-pc-windows-msvc
 
 ## Datos y solución de problemas
 
+- **Si sigues viendo la versión anterior**, haz clic derecho en el icono de Shortcnt junto al reloj de Windows y elige **Salir**. Si el icono está oculto, despliega la flecha de la bandeja. Esc solo oculta el panel. Pulsa **Reintentar** en el instalador. Si tu instalador solo ofrece **Cerrar**, vuelve a ejecutarlo después de salir de Shortcnt. Comprueba la versión de destino al pie de la ventana y elige **Actualizar Shortcnt**. Después de abrirlo, puedes comprobar la versión y la ruta en PowerShell con `Get-Process shortcnt | Select-Object ProductVersion, Path`.
 - Shortcnt guarda los ajustes en `%LOCALAPPDATA%\Shortcnt\config.toml` y las preferencias en `preferences.toml`. El índice de archivos se reconstruye en memoria. No se indexa el contenido de los documentos.
 - **Borrar preferencias aprendidas** conserva tus favoritos y fijaciones manuales. Para borrar todos los datos, desactiva el inicio automático, sal desde la bandeja y elimina la carpeta local de Shortcnt. Si migraste desde Kuickey, elimina también su carpeta de datos para evitar que vuelva a importarse.
 - Si una aplicación nueva no aparece, utiliza **Actualizar índice** en la bandeja. Revisa también los permisos de las carpetas. Los archivos de nube marcados como puntos de reanálisis pueden quedar excluidos.
@@ -138,6 +139,8 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 | Actualización de búsqueda | Percentil 95 inferior a 50 ms |
 
 ### Pruebas funcionales
+
+- Sin Codex en el PATH, abre Agentes desde el buscador y desde Configuración. Comprueba que la descarga empieza solo al elegir OpenAI. Oculta y vuelve a abrir el panel, comprueba que el progreso continúa y verifica que se ofrece iniciar sesión al terminar. Reinicia Shortcnt y comprueba que no vuelve a descargar el paquete.
 
 - Elige dos atajos distintos, intenta repetir uno y confirma que el anterior sigue funcionando. Prueba también con ambos desactivados desde la bandeja.
 - En Agentes, abre Proyectos y comprueba que la primera fila permite volver, la segunda crea un proyecto y las demás muestran las opciones disponibles. El campo debe permanecer abajo con el borrador intacto.

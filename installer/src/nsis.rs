@@ -1,4 +1,4 @@
-use crate::{plan::Plan, window};
+use crate::{payload, plan::Plan, window};
 use std::{
     ffi::c_void,
     sync::{Mutex, mpsc},
@@ -14,7 +14,7 @@ pub const FINISH: u32 = WM_APP + 2;
 pub const SPANISH: u32 = 1034;
 pub const ENGLISH: u32 = 1033;
 
-// NSIS owns file operations. A separate message loop keeps the window responsive
+// NSIS drives setup. A separate message loop keeps the window responsive
 // during decompression. Join it before NSIS can unload the plug-in.
 struct Session {
     hwnd: isize,
@@ -70,6 +70,7 @@ fn write(register: &mut [u16], value: i32) {
 /// NSIS Unicode plug-in entry point. $0 selects the operation, $1 carries
 /// the version, percentage or error message. $2 holds the language ID and
 /// $3 holds the installed version for start and check.
+/// For install, $1 is the staging path, $2 the destination and $3 the expected digest.
 ///
 /// # Safety
 /// NSIS passes at least four writable UTF-16 registers of `size` units each.
@@ -101,6 +102,14 @@ pub unsafe extern "C" fn Page(
         "check" => {
             let plan = Plan::detect(&read(installed), &read(detail));
             write(command, i32::from(plan.allowed()));
+        }
+        "install" => {
+            let result = payload::install(
+                read(detail).as_ref(),
+                read(language).as_ref(),
+                &read(installed),
+            );
+            write(command, i32::from(result.is_ok()));
         }
         "step" => {
             if let Some(session) = SESSION.lock().unwrap().as_ref() {

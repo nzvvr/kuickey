@@ -1,10 +1,36 @@
 # Run from the repository root on a disposable Windows runner.
+param([string]$PreviousZip)
+
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 function Invoke-Setup($path, [switch]$ExpectFailure) {
     $process = Start-Process -FilePath $path -ArgumentList '/S' -PassThru -Wait
     if (($process.ExitCode -ne 0) -ne $ExpectFailure.IsPresent) { throw "$path exited with $($process.ExitCode)" }
+}
+
+function Assert-InstalledLauncher {
+    $app = Get-Item -LiteralPath "$dir\shortcnt.exe"
+    if ($app.VersionInfo.ProductVersion -cne $target -or
+        (Get-ItemPropertyValue $uninstall DisplayVersion) -cne $target -or
+        (Get-ItemPropertyValue $uninstall InstallLocation) -ne $dir -or
+        (Get-FileHash -LiteralPath $app.FullName -Algorithm SHA256).Hash -ne $expectedHash) {
+        throw "Installed launcher does not match the tested executable for $target"
+    }
+}
+
+function Set-PreviousLauncher([string]$Zip, [string]$Destination) {
+    # The alpha.4 binary is only test data. Never run it or its installer.
+    $expected = 'b5b1c9622080ea961e569c5296a9ca8c8fc1221de8707dd4605537cb623af1d3'
+    if ((Get-FileHash -LiteralPath $Zip -Algorithm SHA256).Hash -ne $expected) {
+        throw 'Unexpected alpha.4 archive'
+    }
+    $archive = [IO.Compression.ZipFile]::OpenRead((Get-Item -LiteralPath $Zip).FullName)
+    try {
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($archive.GetEntry('shortcnt.exe'), $Destination, $true)
+    } finally {
+        $archive.Dispose()
+    }
 }
 
 # Exercise the packaged plug-in without desktop coordinates or simulated keystrokes.
@@ -30,9 +56,11 @@ public static class OcasoTest {
 function Test-Ocaso(
     [string[]]$Expected = @('Instalar Shortcnt', 'Install Shortcnt'),
     [switch]$Cancel,
-    [switch]$Blocked
+    [switch]$Blocked,
+    [switch]$RetryAfterQuit
 ) {
     $process = Start-Process -FilePath $setup -PassThru
+    $running = $null
     try {
         $deadline = [datetime]::UtcNow.AddSeconds(45)
         $clicked = $false
@@ -57,10 +85,21 @@ function Test-Ocaso(
             if ($result -eq [IntPtr]::Zero -or $count -eq [UIntPtr]::Zero) { continue }
             if (!$clicked -and $text.ToString() -cin $Expected) {
                 if ($Cancel) { break }
+                if ($RetryAfterQuit -and !$running) {
+                    $running = [Threading.Mutex]::new($false, 'Local\Shortcnt.Launcher')
+                }
                 # BM_CLICK starts installation without opening the launcher at the end.
                 $clicked = [OcasoTest]::PostMessageW($button, 245, [IntPtr]::Zero, [IntPtr]::Zero)
                 if ($Blocked -and $clicked) { break }
+            } elseif ($clicked -and $running -and $text.ToString() -ceq 'Reintentar') {
+                Assert-PreviousLauncher
+                $running.Dispose()
+                $running = $null
+                if (![OcasoTest]::PostMessageW($button, 245, [IntPtr]::Zero, [IntPtr]::Zero)) {
+                    throw 'Could not retry the upgrade'
+                }
             } elseif ($clicked -and $text.ToString() -cin 'Abrir Shortcnt', 'Open Shortcnt') {
+                if ($running) { throw 'Setup reported success while Shortcnt was running' }
                 break
             }
         }
@@ -69,6 +108,7 @@ function Test-Ocaso(
         if (!$process.WaitForExit(10000)) { throw 'Ocaso did not close' }
         if ($process.ExitCode -ne [int]($Cancel -or $Blocked)) { throw "Ocaso exited with $($process.ExitCode)" }
     } finally {
+        if ($running) { $running.Dispose() }
         if (!$process.HasExited) { $process.Kill() }
         $process.Dispose()
     }
@@ -95,6 +135,13 @@ if (Test-Path $run) {
     }
 }
 
+$output = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+$binary = Join-Path $output 'x86_64-pc-windows-msvc/release/shortcnt.exe'
+$target = (Get-Item -LiteralPath $binary).VersionInfo.ProductVersion
+$expectedHash = (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash
+if (!$target -or (Get-Item -LiteralPath $setup).VersionInfo.ProductVersion -cne $target) {
+    throw 'Launcher and installer versions differ'
+}
 Test-Ocaso -Cancel
 foreach ($item in @($dir, $shortcut, $uninstall)) {
     if (Test-Path -LiteralPath $item) { throw "Cancellation left $item" }
@@ -102,15 +149,44 @@ foreach ($item in @($dir, $shortcut, $uninstall)) {
 Test-Ocaso
 if ((Get-FileHash "$dir\Geist-OFL.txt").Hash -ne (Get-FileHash 'assets\fonts\Geist-OFL.txt').Hash) { throw 'Missing or incorrect Geist license' }
 if ((Get-ItemPropertyValue $uninstall InstallerLanguage) -notin '1033', '1034') { throw 'Missing installer language' }
-$target = (Get-Item "$dir\shortcnt.exe").VersionInfo.ProductVersion
-if ((Get-ItemPropertyValue $uninstall DisplayVersion) -cne $target) { throw 'Missing installed version' }
+Assert-InstalledLauncher
 
 # Exercise each decision through the same per-user registration as an actual upgrade.
 Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1034'
 Test-Ocaso -Expected 'Reinstalar Shortcnt'
-Set-ItemProperty $uninstall -Name DisplayVersion -Value '0.0.1-alpha.9'
-Test-Ocaso -Expected 'Actualizar Shortcnt'
-if ((Get-ItemPropertyValue $uninstall DisplayVersion) -cne $target) { throw 'Upgrade did not register its version' }
+Assert-InstalledLauncher
+if ($PreviousZip) {
+    Set-PreviousLauncher $PreviousZip "$dir\shortcnt.exe"
+} else {
+    $fixture = New-TemporaryFile
+    try {
+        Invoke-WebRequest -Uri 'https://github.com/nzvvr/shortcnt/releases/download/v0.1.0-alpha.4/shortcnt-windows-x64.zip' -OutFile $fixture.FullName -MaximumRetryCount 2
+        Set-PreviousLauncher $fixture.FullName "$dir\shortcnt.exe"
+    } finally {
+        Remove-Item -LiteralPath $fixture.FullName
+    }
+}
+$previous = (Get-Item "$dir\shortcnt.exe").VersionInfo.ProductVersion
+if ($previous -cne '0.1.0-alpha.4') { throw 'Missing previous launcher' }
+$previousHash = (Get-FileHash "$dir\shortcnt.exe").Hash
+Set-ItemProperty $uninstall -Name DisplayVersion -Value $previous
+
+function Assert-PreviousLauncher {
+    if ((Get-FileHash "$dir\shortcnt.exe").Hash -ne $previousHash -or
+        (Get-ItemPropertyValue $uninstall DisplayVersion) -cne $previous) {
+        throw 'Blocked upgrade modified the installed version'
+    }
+}
+
+# A running launcher or a file lock that prevents replacement must block setup.
+$guard = [Threading.Mutex]::new($false, 'Local\Shortcnt.Launcher')
+try { Invoke-Setup $setup -ExpectFailure } finally { $guard.Dispose() }
+Assert-PreviousLauncher
+$lock = [IO.File]::Open("$dir\shortcnt.exe", 'Open', 'Read', 'Read')
+try { Invoke-Setup $setup -ExpectFailure } finally { $lock.Dispose() }
+Assert-PreviousLauncher
+Test-Ocaso -Expected 'Actualizar Shortcnt' -RetryAfterQuit
+Assert-InstalledLauncher
 Set-ItemProperty $uninstall -Name InstallerLanguage -Value '1033'
 Test-Ocaso -Expected 'Reinstall Shortcnt' -Cancel
 Set-ItemProperty $uninstall -Name DisplayVersion -Value '0.0.1'
@@ -130,7 +206,7 @@ Invoke-Setup $setup -ExpectFailure
 Set-ItemProperty $uninstall -Name DisplayVersion -Value $target
 Invoke-Setup "$dir\Uninstall.exe"
 Invoke-Setup $setup
-if (!(Test-Path "$dir\shortcnt.exe")) { throw 'Missing executable after clean install' }
+Assert-InstalledLauncher
 $customIcon = "$dir\papirus\custom.svg"
 Set-Content -LiteralPath $customIcon -Value '<svg/>'
 Invoke-Setup "$dir\Uninstall.exe"

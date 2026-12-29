@@ -2,6 +2,8 @@
 #[cfg(any(windows, test))]
 mod corners;
 #[cfg(any(windows, test))]
+mod payload;
+#[cfg(any(windows, test))]
 mod plan;
 
 #[cfg(windows)]

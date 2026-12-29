@@ -46,6 +46,11 @@ impl Panel {
                 self.tr("Agents shortcut", "Atajo de agentes").into(),
                 self.config.agents_hotkey.as_str(),
             ),
+            Setting::OpenAgents => (
+                Icon::CHAT,
+                self.tr("Open Agents", "Abrir Agentes").into(),
+                self.tr("Chat and projects", "Chat y proyectos"),
+            ),
             Setting::QuickSelect => (
                 Icon::KEYBOARD,
                 self.tr("Quick selection", "Selección rápida").into(),

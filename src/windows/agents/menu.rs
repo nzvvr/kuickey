@@ -81,6 +81,22 @@ impl Row {
 }
 
 impl Panel {
+    pub(super) fn download_label(&self) -> String {
+        let size = super::package::DOWNLOAD_MB;
+        format!(
+            "{} ({size} MB)",
+            self.tr("Download Codex", "Descargar Codex")
+        )
+    }
+    pub(super) fn download_status(&self, percent: u8) -> String {
+        if percent == 100 {
+            return self.tr("Installing Codex…", "Instalando Codex…").into();
+        }
+        format!(
+            "{} {percent}%",
+            self.tr("Downloading Codex", "Descargando Codex")
+        )
+    }
     pub(super) fn agent_heading(&self, menu: Menu) -> &'static str {
         match menu {
             Menu::Commands => self.tr("Commands and context", "Comandos y contexto"),
@@ -250,22 +266,33 @@ impl Panel {
                     .detail(speed),
             ],
             Menu::Provider => vec![
-                Row::new(
-                    "OpenAI",
-                    provider,
-                    Open(if rpc.status == Status::Ready {
-                        Menu::Models
-                    } else {
-                        Menu::Accounts
-                    }),
-                )
-                .detail("Codex"),
+                if let Some(percent) = a.installing {
+                    Row::new("OpenAI", provider, None).detail(self.download_status(percent))
+                } else if rpc.status == Status::Offline {
+                    Row::new("OpenAI", provider, Install).detail(self.download_label())
+                } else {
+                    Row::new(
+                        "OpenAI",
+                        provider,
+                        Open(if rpc.status == Status::Ready {
+                            Menu::Models
+                        } else {
+                            Menu::Accounts
+                        }),
+                    )
+                    .detail("Codex")
+                },
                 Row::new(
                     self.agent_heading(Menu::Accounts),
                     gear,
                     Open(Menu::Accounts),
                 ),
             ],
+            Menu::Accounts if a.installing.is_some() => vec![Row::new(
+                self.download_status(a.installing.unwrap_or_default()),
+                provider,
+                None,
+            )],
             Menu::Accounts => match rpc.status {
                 Status::Ready => vec![
                     Row::new(
@@ -280,15 +307,11 @@ impl Panel {
                     ),
                 ],
                 Status::Offline => vec![
+                    Row::new("OpenAI", provider, Install).detail(self.download_label()),
                     Row::new(
-                        self.tr("Retry Codex connection", "Reintentar conexión con Codex"),
+                        self.tr("Detect installed Codex", "Detectar Codex instalado"),
                         provider,
                         Connect,
-                    ),
-                    Row::new(
-                        self.tr("Install Codex CLI", "Instalar Codex CLI"),
-                        Icon::OPEN,
-                        Install,
                     ),
                 ],
                 Status::SignedOut => vec![Row::new(
@@ -511,7 +534,7 @@ impl Panel {
                 }
             }
             Install => {
-                cx.open_url("https://developers.openai.com/codex/cli/");
+                self.install_codex(cx);
                 return;
             }
             Logout => {

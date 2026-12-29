@@ -4,6 +4,8 @@ use super::{Book, Chat};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
+#[cfg(any(windows, test))]
+pub mod package;
 #[cfg(test)]
 mod tests;
 mod transport;

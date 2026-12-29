@@ -12,12 +12,19 @@ pub struct Transport {
     worker: thread::JoinHandle<()>,
 }
 
-fn executable() -> io::Result<Command> {
+fn executable(_home: &Path) -> io::Result<Command> {
+    #[cfg(windows)]
+    if let Some(server) = super::package::installed(_home) {
+        // The standalone server accepts --listen directly.
+        return Ok(Command::new(server));
+    }
     let dirs = std::env::var_os("PATH").unwrap_or_default();
     for dir in std::env::split_paths(&dirs).filter(|d| d.is_absolute()) {
         let exe = dir.join(if cfg!(windows) { "codex.exe" } else { "codex" });
         if exe.is_file() {
-            return Ok(Command::new(exe));
+            let mut cmd = Command::new(exe);
+            cmd.arg("app-server");
+            return Ok(cmd);
         }
         // npm installs a .cmd shim on Windows. Invoke the entry point directly
         // so paths and messages never pass through cmd.exe.
@@ -31,7 +38,7 @@ fn executable() -> io::Result<Command> {
                     .find(|p| p.is_file())
             {
                 let mut cmd = Command::new(node);
-                cmd.arg(script);
+                cmd.arg(script).arg("app-server");
                 return Ok(cmd);
             }
         }
@@ -46,7 +53,7 @@ fn serve(
 ) -> io::Result<()> {
     let cwd = home.join("empty");
     std::fs::create_dir_all(&cwd)?;
-    let mut command = executable()?;
+    let mut command = executable(home)?;
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -54,7 +61,6 @@ fn serve(
     }
     let mut child = command
         .args([
-            "app-server",
             "--listen",
             "stdio://",
             "-c",

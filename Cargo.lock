@@ -3527,6 +3527,7 @@ version = "0.1.0"
 dependencies = [
  "resvg",
  "semver",
+ "sha2",
  "windows-sys 0.61.2",
 ]
 
@@ -4520,6 +4521,7 @@ dependencies = [
  "raw-window-handle",
  "serde",
  "serde_json",
+ "sha2",
  "toml 1.2.3+spec-1.1.0",
  "windows 0.62.2",
  "windows-registry",

@@ -14,7 +14,10 @@ use windows_sys::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::LibraryLoader::GetModuleHandleW,
+        System::{
+            LibraryLoader::GetModuleHandleW,
+            Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
+        },
         UI::{
             Controls::{DRAWITEMSTRUCT, WC_BUTTONW},
             HiDpi::*,
@@ -38,6 +41,7 @@ const CLASS: *const u16 = w!("Shortcnt.Ocaso");
 #[derive(Clone, Copy, PartialEq)]
 pub enum Page {
     Start,
+    LauncherRunning,
     Installing(usize),
     Ready,
     Failed,
@@ -61,6 +65,23 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
 
+// Keep NSIS in .onInit so the user can quit from the tray and retry in place.
+// The setup section checks again before writing, including for silent installs.
+fn launcher_running() -> bool {
+    unsafe {
+        let handle = OpenMutexW(
+            SYNCHRONIZATION_SYNCHRONIZE,
+            0,
+            w!("Local\\Shortcnt.Launcher"),
+        );
+        if handle.is_null() {
+            return false;
+        }
+        CloseHandle(handle);
+        true
+    }
+}
+
 impl Window {
     pub fn text<T>(&self, es: T, en: T) -> T {
         if self.language.get() == SPANISH {
@@ -73,6 +94,7 @@ impl Window {
     pub fn action(&self) -> &'static str {
         match (self.page.get(), self.plan) {
             (Page::Ready, _) => self.text("Abrir Shortcnt", "Open Shortcnt"),
+            (Page::LauncherRunning, _) => self.text("Reintentar", "Retry"),
             (Page::Failed, _) | (_, Plan::NewerInstalled | Plan::UnknownVersion) => {
                 self.text("Cerrar", "Close")
             }
@@ -94,6 +116,18 @@ impl Window {
     }
 
     pub fn description(&self) -> [&'static str; 2] {
+        if self.page.get() == Page::LauncherRunning {
+            return self.text(
+                [
+                    "Shortcnt sigue abierto. Junto al reloj, haz clic",
+                    "derecho en su icono y elige «Salir».",
+                ],
+                [
+                    "Shortcnt is still running. Right-click its icon",
+                    "in the system tray and choose Quit.",
+                ],
+            );
+        }
         if self.page.get() == Page::Ready {
             return self.text(
                 [
@@ -228,7 +262,14 @@ impl Window {
         }
         match id {
             LANGUAGE if page != Page::Failed => self.choose_language(hwnd),
-            ACTION if page == Page::Start && self.plan.allowed() => {
+            ACTION
+                if matches!(page, Page::Start | Page::LauncherRunning) && self.plan.allowed() =>
+            {
+                if launcher_running() {
+                    self.page.set(Page::LauncherRunning);
+                    self.refresh(hwnd);
+                    return;
+                }
                 self.page.set(Page::Installing(0));
                 self.refresh(hwnd);
                 let _ = self.begin.send((hwnd as isize, self.language.get()));
