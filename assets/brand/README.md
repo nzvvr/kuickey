@@ -6,15 +6,29 @@
 
 ## Background and contrast
 
-| Color | Hex | Placement |
-| --- | --- | --- |
-| Coral | `#FFAC89` | Top edge, behind the dark title and language selector |
-| Violet | `#695183` | Soft transition below the coral |
-| Plum | `#281E38` | Middle, behind the white logo |
-| Aubergine | `#1D1728` | Lower area, behind messages and actions |
-| Night | `#15121C` | Bottom edge, behind the version |
+| Role | Color | Hex | Placement |
+| --- | --- | --- | --- |
+| `brand-highlight` | Coral | `#FFAC89` | Top edge, behind the dark title and language selector |
+| `brand-transition` | Violet | `#695183` | Soft transition below the coral |
+| `brand-midpoint` | Plum | `#281E38` | Middle, behind the white logo |
+| `brand-shadow` | Aubergine | `#1D1728` | Lower area, behind messages and actions |
+| `brand-base` | Night | `#15121C` | Bottom edge, behind the version |
 
 The original background is 988 × 828 px, twice the reference installer size of 494 × 414. Keep the coral at the top and the white wordmark in the dark area. Render the logo, labels and controls separately so the artwork can be reused across languages and platforms.
+
+### Interface colors
+
+Use `border-base` for standard borders. Focused fields keep their background and use a solid `border-focus` mixed from 85% `border-base` and 15% white in sRGB.
+
+| Role | Purpose | Dark | Light |
+| --- | --- | --- | --- |
+| `surface-input` | Message field background | `#1B1C21` | `#FBFBFD` |
+| `border-base` | Panels, controls, keycaps and dividers | `#31333B` | `#D9DEE4` |
+| `border-focus` | Focused fields | `#505259` | `#DFE3E8` |
+| `accent` | Selected actions and indicators | `#D4BAF3` | `#695183` |
+| `surface-selected` | Selected rows and active controls | `#423254` | `#EAE6EF` |
+
+The dark accent uses Ocaso violet at 83% lightness in OKLCH. The selected background mixes 40% violet with plum in the dark theme and 14% violet with white in the light theme.
 
 ## Logo
 

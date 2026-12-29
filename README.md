@@ -23,7 +23,7 @@ Choose a Windows package under **Assets** in [GitHub Releases](https://github.co
 ## First launch
 
 1. Enter an optional display name. Shortcnt keeps it on this device.
-2. Choose **Launcher only** for local search or **Use agents** to set up OpenAI. You can defer the download and sign-in.
+2. Choose **Launcher only** for local search or **Use agents** to set up OpenAI, Anthropic or both. You can defer the download and sign-in.
 3. Choose your shortcuts and whether to start with Windows. **Finish and open launcher** opens the search field immediately. You can leave shortcuts unassigned and use the tray.
 
 If you close Shortcnt during setup, it resumes at the saved step. Upgrades keep existing settings. Run the wizard again from **Settings → Initial setup**. Both packages use the same profile. To include folders in search, open Settings with Ctrl + comma and select the folders you want.
@@ -62,17 +62,22 @@ Choose **Update and restart** or turn on **Update on exit** for the current sess
 
 ## Agents (alpha)
 
-Select **Use agents** in initial setup. Choose **OpenAI** to set up Codex or **Skip for now** to connect later from **Settings → Agent providers**. To hide the agent controls and disable the agent shortcut, run **Initial setup** again and select **Launcher only**. This keeps local chats and the provider account.
+Select **Use agents** in initial setup. Shortcnt looks for Codex and Claude Code on PATH, in common Windows and npm installation folders and in its own downloads. It reuses existing clients. Choose **Skip for now** to connect later from **Settings → Agent providers**. To hide the agent controls and disable the agent shortcut, run **Initial setup** again and select **Launcher only**. This keeps local chats and the provider account.
 
-Open **Agents** next to the settings button in the launcher, choose **Open Agents** in Settings or use the tray menu. **Agents shortcut** is optional. The version in Settings identifies the running copy. If you have an old portable copy running, quit from the tray before launching a newer copy.
+Use your **Agents shortcut** to switch panels. If you have not assigned one, choose **Open Agents** in Settings or use the tray menu. The version in Settings identifies the running copy. If you have an old portable copy running, quit from the tray before launching a newer copy.
 
-Shortcnt can reuse an existing [Codex CLI](https://developers.openai.com/codex/cli/) on PATH. If Codex is missing, select **OpenAI** in the provider list to download [Codex App Server for Windows x64](https://github.com/openai/codex/releases/tag/rust-v0.180.0) once (167 MB). Shortcnt verifies the package before extracting it into its private profile. The download continues when you hide the panel. Select **Sign in with ChatGPT**, finish in the browser and reopen Agents. Using the local launcher alone never downloads or starts Codex.
+Select a missing client once to install it. Each download runs in the background and is checked against its expected size and SHA-256 before activation. Shortcnt keeps downloads under its local profile and leaves PATH unchanged. Launcher-only mode never starts or downloads either client.
 
-Use **+** or `@` for projects, chats and pending questions. Type `/` for session settings. Select the model button to choose a provider, model, reasoning effort and supported speed. This initial integration supports OpenAI through Codex. The available models come from the [Codex app server](https://learn.chatgpt.com/docs/app-server). Access and usage limits depend on your account.
+- **OpenAI** uses an existing [Codex CLI](https://developers.openai.com/codex/cli/) or downloads [Codex App Server for Windows x64](https://github.com/openai/codex/releases/tag/rust-v0.180.0) (167 MB). Select **Sign in with ChatGPT** and finish in the browser. Shortcnt keeps a separate Codex profile even when using an existing executable.
+- **Anthropic** uses [Claude Code](https://code.claude.com/docs/en/setup) or downloads the [Windows x64 binary](https://downloads.claude.ai/claude-code-releases/2.1.352/manifest.json) (321 MB). Shortcnt checks the exit status of `claude auth status` and offers sign-in through the official client. The browser may open for login. Shortcnt runs the [official CLI in print mode](https://code.claude.com/docs/en/headless) without a terminal. Use a recent build supporting `--restricted` (tested with 2.1.352). Claude Code controls its own account and billing. Check the [active authentication method](https://code.claude.com/docs/en/authentication) if you also use API keys.
+
+Use **+** or `@` for projects, chats and pending questions. Type `/` for session settings. Select the model button to choose a provider, model, reasoning effort and supported speed. Codex lists models from its [app server](https://learn.chatgpt.com/docs/app-server). Claude Code offers the CLI default and the [Sonnet, Opus and Haiku aliases](https://code.claude.com/docs/en/model-config). Availability and limits depend on your account.
+
+Choose `@agente` to switch providers. Keep the same project and start an empty chat or select **Continue with this context**. Shortcnt prepares up to six completed exchanges (12,000 UTF-8 bytes) for your next message. Choose **Review context for the next message** or use `@contexto` to inspect or discard the excerpt before sending. The original chat, draft and session stay with the original provider. Resume either conversation with `@chats`.
 
 Press Enter to send and Shift + Enter for a new line. Use Ctrl + N to start a chat. When the composer is empty, Left and Right switch chats and Up and Down switch messages. Hold Alt with the arrows while editing. Hiding the panel keeps work running. Quitting Shortcnt interrupts unfinished turns.
 
-Agent conversations use the network. Messages and relevant project context may be sent to OpenAI. Choose **No project** for a conversation without a project environment. Project sessions request read-only access. **Suggest changes** requests a textual diff. Review it before applying any changes yourself.
+Agent conversations use the network. Messages and relevant project context may be sent to the provider you select. Choose **No project** for a conversation without a project environment. Project sessions request read-only access. **Suggest changes** requests a textual diff. Review it before applying any changes yourself.
 
 ## Local settings
 
@@ -80,7 +85,8 @@ Settings are saved immediately under `%LOCALAPPDATA%\Shortcnt`. Quit before edit
 
 - `config.toml` contains `hotkey`, `agents_hotkey`, theme, language, startup preference and selected folder paths.
 - `agents.json` contains local project paths, conversation text, drafts and thread IDs in plain text. Signing out keeps the local messages. Shortcnt does not import chats from other clients.
-- `codex/` is the separate Codex profile used for authentication and session data. Keep it private. To remove all agent data, sign out in provider settings, quit Shortcnt, then remove this folder and `agents.json`.
+- `codex/` is the separate Codex profile used for authentication and session data. Keep it private. To remove local Codex data, sign out in provider settings, quit Shortcnt, then remove this folder and `agents.json`.
+- `claude/` holds the optional local Claude Code binary and its working directory. Claude Code manages its own account and session transcripts in its configured profile.
 - `preferences.toml` contains favorites, per-query pins and selection counts keyed by hashes. Hashes are identifiers, not encryption. Clear learned preferences in Settings to keep only explicit favorites and pins.
 - `last-panic.log` records the most recent Rust panic after the profile opens. It contains the version, Unix timestamp, thread type and source location. It omits queries and personal paths.
 - `timings.csv` is written only if the process starts with `SHORTCNT_BENCH` set. It contains operation names and durations in microseconds.

@@ -13,7 +13,7 @@ Si Windows muestra «Windows protegió su PC», [SmartScreen](https://learn.micr
 
 1. Ejecuta `shortcnt-windows-x64-setup.exe` y elige **Español** o **English** arriba a la derecha. Pulsa **Instalar Shortcnt**. Cuando termine, pulsa **Abrir Shortcnt** o ábrelo desde Inicio. La instalación se guarda en `%LOCALAPPDATA%\Programs\Shortcnt` sin pedir permisos de administrador. Los perfiles nuevos usan el idioma elegido. Los existentes conservan su preferencia. Si prefieres la versión portable, extrae `shortcnt-windows-x64.zip` en una carpeta estable y ejecuta `shortcnt.exe`.
 2. En la primera apertura puedes escribir tu nombre. Es opcional y solo se guarda en este equipo.
-3. Elige **Solo buscador** para usar Shortcnt sin IA. Si eliges **Usar Agentes**, selecciona **OpenAI** para descargar Codex si hace falta y luego **Iniciar sesión con ChatGPT**. Con **Omitir por ahora** puedes conectar tu cuenta más tarde desde **Configuración → Proveedores de Agentes**.
+3. Elige **Solo buscador** para usar Shortcnt sin IA. Si eliges **Usar Agentes**, Shortcnt busca Codex y Claude Code. Elige **OpenAI** o **Anthropic** para instalar el cliente que falte e iniciar sesión. Con **Omitir por ahora** puedes conectar tu cuenta más tarde desde **Configuración → Proveedores de Agentes**.
 4. Elige **Atajo del buscador** y, si activaste Agentes, **Atajo de agentes**. Pulsa Ctrl o Alt junto con una letra, un número o Espacio. Puedes añadir Mayús. Retroceso y Supr eliminan un atajo. También puedes elegir si Shortcnt se inicia con Windows.
 5. Pulsa **Finalizar y abrir el buscador**. Si dejaste los atajos sin asignar, abre Shortcnt desde la bandeja. Pulsa Ctrl + coma para elegir las carpetas que quieras incluir en la búsqueda.
 
@@ -68,10 +68,10 @@ La calculadora admite coma y punto decimal, potencias con `^`, raíces, porcenta
 
 ## Agentes en la versión alfa
 
-1. Pulsa **Agentes** junto al engranaje del buscador, elige **Configuración → Abrir Agentes** o usa el menú de la bandeja. El atajo es opcional. En la barra inferior de Configuración aparece la versión activa. Si ves «Atajo global», sal de la copia anterior desde la bandeja antes de abrir la actual.
-2. Si ya tienes Codex CLI en el PATH, Shortcnt puede usarlo. Si falta, selecciona **OpenAI** en la lista de proveedores para descargar [Codex App Server para Windows x64](https://github.com/openai/codex/releases/tag/rust-v0.180.0) una sola vez (167 MB). Shortcnt comprueba el SHA-256 antes de extraerlo en `%LOCALAPPDATA%\Shortcnt\codex\runtime`. Puedes ocultar el panel mientras se instala. Luego elige **Iniciar sesión con ChatGPT**, completa el proceso en el navegador y abre otra vez Agentes. El acceso y los límites de uso dependen de tu cuenta.
+1. Usa tu **Atajo de agentes** para cambiar de panel. Si aún no lo has asignado, elige **Configuración → Abrir Agentes** o usa el menú de la bandeja. En la barra inferior de Configuración aparece la versión activa. Si ves «Atajo global», sal de la copia anterior desde la bandeja antes de abrir la actual.
+2. En **Configuración → Proveedores de Agentes** selecciona **OpenAI** para Codex o **Anthropic** para Claude Code. Si falta el cliente, la opción muestra el tamaño de la descarga. Al seleccionarla, Shortcnt comprueba el tamaño y SHA-256 antes de activar el paquete. Inicia sesión en el cliente oficial y completa el acceso en el navegador. Para elegir el modelo escribe `@agente` en el chat.
 3. Puedes conversar **Sin proyecto** o abrir **Proyectos → Crear nuevo proyecto**, elegir una carpeta y guardar el nombre. Elige **Solo lectura** o **Proponer cambios** para pedir una propuesta en texto. Ambos modos solicitan acceso de solo lectura. Al quitar un proyecto de la lista, la carpeta permanece en el disco.
-4. Escribe una consulta y pulsa Enter. Mayús + Enter añade una línea. Puedes ocultar el panel y seguir usando el buscador mientras Codex responde. Si Codex solicita una aclaración, el atajo de agentes abre la última pregunta pendiente. Elige una opción o escribe tu respuesta. Al salir de Shortcnt se interrumpen las tareas en curso.
+4. Escribe una consulta y pulsa Enter. Mayús + Enter añade una línea. Puedes ocultar el panel y seguir usando el buscador mientras llega la respuesta. Usa el botón de detener para interrumpirla. Claude Code hace sus preguntas como texto y puedes responder con el mensaje siguiente. Si Codex solicita una aclaración, el atajo de agentes abre la última pregunta pendiente. Elige una opción o escribe tu respuesta. Al salir de Shortcnt se interrumpen las tareas en curso.
 
 | Acceso | Acción |
 | --- | --- |
@@ -85,9 +85,15 @@ La calculadora admite coma y punto decimal, potencias con `^`, raíces, porcenta
 | Alt + flecha | Navegar sin perder el borrador |
 | Esc | Volver o esconder el panel |
 
-**Privacidad.** El buscador sigue siendo local. Al usar Agentes, Codex puede enviar tus mensajes y contexto del proyecto a OpenAI. Shortcnt guarda las conversaciones, las rutas de proyectos y los borradores en texto sin cifrar en `%LOCALAPPDATA%\Shortcnt\agents.json`. Codex gestiona la sesión y sus propios datos en `%LOCALAPPDATA%\Shortcnt\codex`. Los chats de otras aplicaciones quedan fuera de este historial.
+### Continuar con otro proveedor
 
-Para eliminar los datos locales de Agentes, entra en **Modelo → Proveedor → Configuración de proveedores**, cierra la sesión de ChatGPT, sal de Shortcnt y borra `agents.json` y la carpeta `codex` de ese perfil. Cerrar sesión por sí solo conserva los mensajes locales.
+Abre `@agente` y selecciona el otro proveedor y un modelo. Cuando ya hay intercambios completos, **Nuevo chat sin historial** mantiene el proyecto sin copiar mensajes. **Continuar con este contexto** prepara un extracto para el siguiente envío. Para leerlo o descartarlo, elige **Revisar contexto del próximo mensaje** o entra en `@contexto` y selecciona **Revisar contexto pendiente**. Incluye hasta seis intercambios completos del chat actual, con un máximo de 12 000 bytes. Revisa el extracto si pegaste información privada en el chat. Los borradores y las respuestas interrumpidas quedan fuera. Vuelve al original mediante `@chats`.
+
+Claude Code se ejecuta en segundo plano con su [interfaz oficial](https://code.claude.com/docs/en/headless). Shortcnt necesita una versión con `--restricted`, probada con 2.1.352. Sin proyecto deshabilita las herramientas. Con proyecto habilita lectura y búsqueda. La cuenta y los límites dependen de la configuración de Claude Code. Si también usas claves API, revisa el [método de autenticación](https://code.claude.com/docs/en/authentication) antes de enviar mensajes.
+
+**Privacidad.** El buscador sigue siendo local. Al usar Agentes, los mensajes y el contexto pertinente pueden enviarse al proveedor elegido. Shortcnt guarda las conversaciones, las rutas de proyectos y los borradores en texto sin cifrar en `%LOCALAPPDATA%\Shortcnt\agents.json`. Codex gestiona la sesión y sus propios datos en `%LOCALAPPDATA%\Shortcnt\codex`. Claude Code conserva sus sesiones en su propio perfil. Los chats de otras aplicaciones quedan fuera del historial de Shortcnt.
+
+Para eliminar los datos locales de Agentes, entra en **Modelo → Proveedor → Configuración de proveedores**, cierra la sesión de ChatGPT, sal de Shortcnt y borra `agents.json` y las carpetas `codex` y `claude` de ese perfil. Esto conserva los datos externos de Claude Code. Cerrar sesión por sí solo conserva los mensajes locales.
 
 ## Actualizar o desinstalar
 
@@ -159,6 +165,9 @@ Los tiempos son aproximaciones internas hasta el siguiente ciclo gráfico de GPU
 | Actualización de búsqueda | Percentil 95 inferior a 50 ms |
 
 ### Pruebas funcionales
+
+- Selecciona Anthropic, envía una pregunta, oculta el panel y vuelve a abrirlo. Comprueba que la respuesta aparece en el chat y que no se abre una consola. Reinicia Shortcnt y comprueba que puedes continuar la sesión. Prueba detener una respuesta y navegar a otra conversación.
+- Cambia entre Codex y Claude Code en ambos sentidos. Verifica que el chat original conserva su borrador y que la vista previa excluye turnos interrumpidos. Comprueba las opciones de continuar con contexto, descartarlo antes del envío y abrir un chat vacío.
 
 - Sin Codex en el PATH, abre Agentes desde el buscador y desde Configuración. Comprueba que la descarga empieza solo al elegir OpenAI. Oculta y vuelve a abrir el panel, comprueba que el progreso continúa y verifica que se ofrece iniciar sesión al terminar. Reinicia Shortcnt y comprueba que no vuelve a descargar el paquete.
 

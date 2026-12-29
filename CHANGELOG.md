@@ -2,8 +2,12 @@
 
 Shortcnt uses [Semantic Versioning](https://semver.org/). Prereleases are for testing.
 
-## Unreleased
+## 0.1.0-alpha.10
 
+- First launch guides new users through an optional display name, provider setup and separate keyboard shortcuts for the launcher and Agents. Existing profiles can repeat setup from Settings.
+- Chat with Claude Code or Codex inside Shortcnt. Select a missing client to download a verified private copy. Switching providers can start an empty chat or prepare recent context for the next message. You can inspect or discard it before sending.
+- The launcher and Agents share compact controls. Switch panels with your shortcuts, or open Agents from Settings or the tray. The project picker keeps the composer at the bottom and highlights the current project.
+- Fixed the position of the Agents panel when switching from the launcher on Windows.
 - Installed copies can check GitHub for a newer version from Settings. Choose to restart immediately or apply the verified update on exit. Active agent turns and pending questions block the update until resolved.
 - Setup stages the file bundle separately, waits for files to become available, restores the previous files if the upgrade fails and records the failing step in the local update log.
 
